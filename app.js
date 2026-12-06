@@ -62,7 +62,7 @@ function wheel(areas,scores,prev){
  const wedge=(r,a0,a1)=>{if(r<=0)return '';let [x0,y0]=pt(r,a0),[x1,y1]=pt(r,a1);return `M${C} 230L${x0} ${y0}A${r} ${r} 0 0 1 ${x1} ${y1}Z`};
  let s='<svg class="wheel" viewBox="0 0 520 460" role="img" aria-label="Roda da vida">';
  areas.forEach((a,i)=>{let a0=-Math.PI/2+i*step,a1=a0+step;s+=`<path d="${wedge(R,a0,a1)}" fill="${a.color}" opacity=".16"/>`});
- for(let k=2;k<=10;k+=2)s+=`<circle cx="${C}" cy="230" r="${R*k/10}" fill="none" stroke="#2d344522" stroke-width="${k===10?1.4:.8}"/>`;
+ for(let k=1;k<=10;k++)s+=`<circle cx="${C}" cy="230" r="${R*k/10}" fill="none" stroke="${k%5?'#2d344520':'#2d344545'}" stroke-width="${k===10?1.5:k===5?1.1:.7}"/>`;
  areas.forEach((a,i)=>{let a0=-Math.PI/2+i*step,a1=a0+step,v=scores[a.id];if(typeof v==='number')s+=`<path d="${wedge(R*v/10,a0,a1)}" fill="${a.color}" opacity=".92" stroke="#fffdf8" stroke-width="1.5"/>`;
   let [lx,ly]=pt(R,a0);s+=`<line x1="${C}" y1="230" x2="${lx}" y2="${ly}" stroke="#fffdf8" stroke-width="2"/>`;
   let p=prev?.[a.id];if(typeof p==='number'&&p>0){let [x0,y0]=pt(R*p/10,a0),[x1,y1]=pt(R*p/10,a1);s+=`<path d="M${x0} ${y0}A${R*p/10} ${R*p/10} 0 0 1 ${x1} ${y1}" fill="none" stroke="#2d3445" stroke-width="2" stroke-dasharray="4 4"/>`}
@@ -70,7 +70,7 @@ function wheel(areas,scores,prev){
   let words=a.name.split(' '),lines=[],cur='';words.forEach(w=>{if((cur+' '+w).trim().length>14&&cur){lines.push(cur);cur=w}else cur=(cur+' '+w).trim()});lines.push(cur);lines=lines.slice(0,2);
   let dy=Math.sin(mid)<-.5?-(lines.length)*13+4:Math.sin(mid)>.5?10:-(lines.length-1)*6.5+4;
   s+=`<text x="${tx}" y="${(+ty+dy).toFixed(1)}" text-anchor="${anchor}" font-size="12.5" fill="#2d3445">`+lines.map((l,j)=>`<tspan x="${tx}" dy="${j?14:0}">${esc(l)}</tspan>`).join('')+(typeof v==='number'?`<tspan font-weight="700" dx="5">${v}</tspan>`:'')+'</text>'});
- return s+'</svg>'}
+ for(let k=1;k<=10;k++)s+=`<text x="${C+3}" y="${(230-R*k/10+4).toFixed(1)}" font-size="8.5" fill="#2d3445" opacity=".75" paint-order="stroke" stroke="#fffdf8" stroke-width="2.5">${k}</text>`;return s+'</svg>'}
 
 // ---------- Telas ----------
 const TABS=[['roda','◎ Roda'],['revisao','✎ Revisão'],['metas','◇ Metas'],['evolucao','↗ Evolução'],['ajustes','⚙ Ajustes']];
