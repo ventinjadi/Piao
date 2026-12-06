@@ -54,7 +54,7 @@ const ID=/^[a-zA-Z0-9_-]{1,40}$/, num=(x,a,b)=>typeof x==='number'&&isFinite(x)&
 const valid=s=>s&&s.version===1&&Array.isArray(s.areas)&&Array.isArray(s.reviews)&&Array.isArray(s.goals)
  &&s.areas.every(a=>a&&ID.test(a.id)&&typeof a.name==='string'&&typeof a.group==='string'&&/^#[0-9a-fA-F]{6}$/.test(a.color||''))
  &&s.reviews.every(r=>r&&ID.test(r.id)&&/^\d{4}-T[1-4]$/.test(r.q)&&r.scores&&typeof r.scores==='object'&&Object.values(r.scores).every(v=>num(v,0,10))&&(!r.notes||typeof r.notes==='object')&&(!r.importance||Object.values(r.importance).every(v=>Number.isInteger(v)&&v>=1&&v<=5))&&(!r.answers||Object.values(r.answers).every(a=>Array.isArray(a)&&a.every(v=>v===null||Number.isInteger(v)&&v>=1&&v<=5))))
- &&s.goals.every(g=>g&&ID.test(g.id)&&typeof g.title==='string'&&(/^\d{4}(-S[12]|-T[1-4])?$/.test(g.period)||isMonth(g.period))&&num(g.progress,0,100)&&STATUS[g.status]&&Array.isArray(g.log||[])&&(!g.link||validLink(g.link)));
+ &&s.goals.every(g=>g&&ID.test(g.id)&&typeof g.title==='string'&&(/^\d{4}(-S[12]|-T[1-4])?$/.test(g.period)||isMonth(g.period))&&num(g.progress,0,100)&&STATUS[g.status]&&Array.isArray(g.log||[])&&(!g.hist||Array.isArray(g.hist)&&g.hist.every(x=>x&&isMonth(x.m)&&num(x.p,0,100)))&&(!g.link||validLink(g.link)));
 
 const validLink=l=>l&&typeof l==='object'&&SOURCES[l.src]&&num(l.target,0.01,1e8)&&(l.type==null||typeof l.type==='string'&&l.type.length<=40)&&(l.topic==null||ID.test(l.topic))&&(l.box==null||typeof l.box==='string'&&/^[a-zA-Z0-9_-]{1,60}$/.test(l.box))&&(l.metric==null||['boxes','sobra'].includes(l.metric));
 
@@ -85,6 +85,22 @@ function measure(l,period,until){let d=ext[l.src];if(!d)return null;let [a,b]=pR
   return tot/100}
  return null}
 const liveOf=g=>g.link?measure(g.link,g.period):null;
+const setHist=(g,m,p)=>{g.hist=(g.hist||[]).filter(x=>x.m!==m);g.hist.push({m,p});g.hist.sort((a,b)=>a.m<b.m?-1:1)};
+const monthsOf=p=>{let [a,b]=pRange(p),out=[],m=a.slice(0,7);while(m<b.slice(0,7)){out.push(m);m=addMonth(m,1)}return out};
+// progresso no fim de cada mês do período (null = sem registro)
+function series(g){let ms=monthsOf(g.period),cm=curM(),dt=new Date(),frac=dt.getDate()/new Date(dt.getFullYear(),dt.getMonth()+1,0).getDate();return ms.map((m,i)=>{let exp=Math.round((i+(m===cm?frac:1))/ms.length*100);if(m>cm)return {m,v:null,exp:Math.round((i+1)/ms.length*100)};let v=null;
+ if(g.link){let x=measure(g.link,g.period,addMonth(m,1)+'-01');if(x!=null)v=Math.max(0,Math.min(100,Math.round(x/g.link.target*100)))}
+ else{let pts=[...(g.hist||[]).map(h=>[h.m,h.p]),...(g.log||[]).map(l=>[(l.date||'').slice(0,7),l.progress])].filter(([mm])=>mm&&mm<=m).sort((a,b)=>a[0]<b[0]?-1:1);if(pts.length)v=pts[pts.length-1][1];else if(m===cm)v=g.progress}
+ return {m,v,exp}})}
+const MES3=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'],mShort=m=>MES3[+m.slice(5)-1];
+function goalChart(g){let se=series(g),n=se.length,W=380,H=200,bw=Math.min(40,(W-44)/n*.66),px=i=>38+(i+.5)*(W-42)/n,py=v=>H-24-(v/100)*(H-48);
+ let s=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block" role="img" aria-label="Progresso mês a mês">`+[0,50,100].map(v=>`<line x1="34" x2="${W-6}" y1="${py(v)}" y2="${py(v)}" stroke="#2d344518"/><text x="0" y="${py(v)+4}" font-size="10" fill="#6d7180">${v}%</text>`).join('');
+ se.forEach((x,i)=>{if(x.v!=null)s+=`<rect x="${px(i)-bw/2}" y="${py(x.v)}" width="${bw}" height="${Math.max(1,py(0)-py(x.v))}" rx="5" fill="${x.v>=x.exp?'#6f8f7a':'#c9a27e'}"/><text x="${px(i)}" y="${py(x.v)-6}" text-anchor="middle" font-size="${n>8?9:11}" font-weight="700" fill="#2d3445">${x.v}</text>`;
+  s+=`<text x="${px(i)}" y="${H-8}" text-anchor="middle" font-size="10" fill="#6d7180">${mShort(x.m)}</text>`});
+ if(n>1)s+=`<polyline fill="none" stroke="#3d4f6b" stroke-width="2" stroke-dasharray="5 5" points="${se.map((x,i)=>px(i)+','+py(x.exp)).join(' ')}"/>`;
+ return s+'</svg>'}
+function spark(g){let se=series(g),n=se.length,W=120,H=34;return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">`+se.map((x,i)=>{let w=W/n,hh=x.v==null?0:Math.max(2,x.v/100*(H-4));return `<rect x="${i*w+w*.15}" y="${H-2-(x.v==null?2:hh)}" width="${w*.7}" height="${x.v==null?2:hh}" rx="2" fill="${x.v==null?'#e2ddd2':x.v>=x.exp?'#6f8f7a':'#c9a27e'}"/>`}).join('')+'</svg>'}
+let selGoal=null;
 const prog=g=>{let v=liveOf(g);return v==null?g.progress:Math.max(0,Math.min(100,Math.round(v/g.link.target*100)))};
 // quanto já devia ter feito hoje, se o período está em curso
 function expected(g){let [a,b]=pRange(g.period),t=today();if(t<a||t>=b)return null;let A=new Date(a+'T00:00'),B=new Date(b+'T00:00'),T=new Date(t+'T00:00');return g.link.target*((T-A)/864e5+1)/((B-A)/864e5)}
@@ -215,7 +231,7 @@ function bindDraft(){let c=$('content');
   try{await modify(s=>{let r={id:d.id,q:d.q,date:d.date,scores:{...d.scores},importance:{...d.importance},answers:Object.fromEntries(Object.entries(d.answers).filter(([k,v])=>v.some(x=>x))),notes,wins:d.wins.trim(),lessons:d.lessons.trim(),focus:d.focus.trim()};
    let i=s.reviews.findIndex(x=>x.q===d.q);if(i>=0)s.reviews[i]=r;else s.reviews.push(r);
    Object.entries(d.goals).forEach(([id,x])=>{let g=s.goals.find(g=>g.id===id);if(!g)return;g.log=(g.log||[]).filter(l=>l.q!==d.q);g.log.push({q:d.q,date:d.date,progress:x.progress,status:x.status,note:x.note.trim()});g.log.sort((a,b)=>a.q<b.q?-1:1);
-    let last=g.log[g.log.length-1];if(last.q===d.q){g.progress=x.progress;g.status=x.status}})});
+    let last=g.log[g.log.length-1];if(last.q===d.q){g.progress=x.progress;g.status=x.status}if(!g.link)setHist(g,d.date.slice(0,7),x.progress)})});
    selQ=d.q;draft=null;tab='roda';render();scrollTo(0,0)}catch(e){alert(e.message)}}}
 
 function renderMetas(){
@@ -253,7 +269,7 @@ function goalDialog(g,preset){let isNew=!g;g=g||{id:uid(),title:'',area:'',perio
  $('delete').hidden=isNew;$('err').textContent='';
  $('delete').onclick=async()=>{if(!confirm('Excluir esta meta? Metas ligadas a ela ficam soltas.'))return;try{await modify(s=>{s.goals=s.goals.filter(x=>x.id!==g.id);s.goals.forEach(x=>{if(x.parent===g.id)x.parent=''})});$('dlg').close()}catch(e){$('err').textContent=e.message}};
  $('editor').onsubmit=async e=>{e.preventDefault();let t=$('g-title').value.trim();if(!t){$('err').textContent='Dê um nome para a meta.';return}
-  let next={...g,title:t,area:$('g-area').value,period:$('g-period').value,parent:$('g-parent').value,progress:+$('g-prog').value,status:$('g-status').value,note:$('g-note').value.trim()};delete next.link;
+  let next={...g,title:t,area:$('g-area').value,period:$('g-period').value,parent:$('g-parent').value,progress:+$('g-prog').value,status:$('g-status').value,note:$('g-note').value.trim()};delete next.link;next.hist=[...(g.hist||[])];if(isNew||next.progress!==g.progress)setHist(next,curM(),next.progress);
   let src=$('g-src').value;if(src){let tg=parseFloat(String($('l-target').value).replace(',','.'));if(!(tg>0)){$('err').textContent='Informe a meta em '+SOURCES[src].unit+'.';return}let l={src,target:tg};
    if(src==='ritmo'&&$('l-type').value)l.type=$('l-type').value;if(src==='fichario'&&$('l-topic').value)l.topic=$('l-topic').value;if(src==='bolso'){l.metric=$('l-metric').value;if(l.metric==='boxes'&&$('l-box').value)l.box=$('l-box').value}
    next.link=l;let v=measure(l,next.period);if(v!=null)next.progress=Math.max(0,Math.min(100,Math.round(v/tg*100)))}
@@ -264,7 +280,13 @@ function goalDialog(g,preset){let isNew=!g;g=g||{id:uid(),title:'',area:'',perio
 function heatColor(v){return `hsl(${8+v*12} 50% ${88-Math.abs(v-5)*1.2}%)`}
 function renderEvolucao(){let rs=sortedReviews(),areas=activeAreas();
  let h=`<div class="row section"><h2>Evolução</h2></div>`;
- if(!rs.length)return h+`<div class="card empty">Faça a primeira revisão para começar a ver a evolução.</div>`;
+ let yg=state.goals.filter(g=>g.period.startsWith(String(year))&&!isMonth(g.period)).sort((a,b)=>pRank[pScope(b.period)]-pRank[pScope(a.period)]||(a.period<b.period?-1:1));
+ if(yg.length){if(!yg.some(g=>g.id===selGoal))selGoal=yg[0].id;let g=yg.find(x=>x.id===selGoal),se=series(g),last=[...se].reverse().find(x=>x.v!=null);
+  h+=`<div class="card"><h3>Metas mês a mês · ${year}</h3><label>Meta</label><select id="evo-goal">${yg.map(x=>`<option value="${x.id}"${x.id===selGoal?' selected':''}>${esc(x.title)} (${pLabel(x.period)})</option>`).join('')}</select>
+  <div class="section">${goalChart(g)}</div><p class="muted">Barras: progresso (%) no fim de cada mês${g.link?` (calculado pelo ${SOURCES[g.link.src].app})`:' (pelo que você registrou nas revisões e na meta)'}. Linha tracejada: ritmo para terminar no prazo. <span style="color:#4d7a5c">■</span> no ritmo · <span style="color:#b0855d">■</span> abaixo do ritmo</p>
+  ${last?`<p class="section">${last.m===curM()?'Agora':'Em '+MESES[+last.m.slice(5)-1].toLowerCase()}: <strong>${last.v}%</strong> · o esperado ${last.m===curM()?'até hoje':'era'} ${last.exp}% ${last.v>=last.exp?'<span class="up">✓ no ritmo</span>':`<span class="down">${last.exp-last.v} pontos abaixo</span>`}</p>`:''}</div>`;
+  h+=`<div class="card"><h3>Todas as metas de ${year}</h3><p class="muted">Toque para ver o gráfico.</p>`+yg.map(x=>{let l=[...series(x)].reverse().find(y=>y.v!=null);return `<div class="entry" data-evogoal="${x.id}" style="cursor:pointer${x.id===selGoal?';background:#f1efe9;border-radius:10px;padding-left:8px':''}"><div><strong>${esc(x.title)}</strong><div class="muted">${pLabel(x.period)}${l?' · '+l.v+'%':''}</div></div>${spark(x)}</div>`}).join('')+`</div>`}
+ if(!rs.length)return h+`<div class="card empty">Faça a primeira revisão para ver a evolução da roda.</div>`;
  let pts=rs.map(r=>revAvg(r)),W=600,H=180,px=i=>rs.length===1?W/2:30+i*(W-60)/(rs.length-1),py=v=>H-25-(v/10)*(H-45);
  h+=`<div class="card"><h3>Média da roda</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block">`+[0,5,10].map(v=>`<line x1="20" x2="${W-10}" y1="${py(v)}" y2="${py(v)}" stroke="#2d344518"/><text x="2" y="${py(v)+4}" font-size="11" fill="#6d7180">${v}</text>`).join('')+`<polyline fill="none" stroke="#3d4f6b" stroke-width="2.5" points="${pts.map((v,i)=>px(i)+','+py(v)).join(' ')}"/>`+pts.map((v,i)=>`<circle cx="${px(i)}" cy="${py(v)}" r="4.5" fill="#3d4f6b"/><text x="${px(i)}" y="${py(v)-10}" text-anchor="middle" font-size="12" font-weight="700" fill="#2d3445">${n1(v)}</text><text x="${px(i)}" y="${H-6}" text-anchor="middle" font-size="11" fill="#6d7180">${qShort(rs[i].q)}</text>`).join('')+`</svg></div>`;
  let last=rs.slice(-8);
@@ -291,9 +313,10 @@ function areaDialog(a){let isNew=!a;a=a||{id:uid(),name:'',group:'Pessoal',color
  $('dlg').showModal()}
 
 // ---------- Eventos ----------
-document.addEventListener('click',e=>{let t=e.target.closest('button,[data-goal],[data-area]');if(!t)return;let ds=t.dataset;
+document.addEventListener('click',e=>{let t=e.target.closest('button,[data-goal],[data-area],[data-evogoal]');if(!t)return;let ds=t.dataset;
  if(ds.tab){if(draft&&ds.tab!=='revisao'&&!confirm('Sair sem salvar a revisão?'))return;if(ds.tab!=='revisao')draft=null;tab=ds.tab;render()}
  else if(ds.gotab){tab=ds.gotab;render()}
+ else if(ds.evogoal){selGoal=ds.evogoal;render();scrollTo(0,0)}
  else if(ds.gotoyear){year=+ds.gotoyear;render();scrollTo(0,0)}
  else if(ds.q){selQ=ds.q;render()}
  else if(ds.review)startDraft(ds.review);
@@ -302,7 +325,7 @@ document.addEventListener('click',e=>{let t=e.target.closest('button,[data-goal]
  else if(ds.area)areaDialog(area(ds.area));
  else if(t.id==='addarea')areaDialog(null);
  else if(t.id==='export'){let b=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download='piao-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}});
-document.addEventListener('change',async e=>{if(e.target.id!=='import')return;let f=e.target.files[0];e.target.value='';if(!f)return;
+document.addEventListener('change',async e=>{if(e.target.id==='evo-goal'){selGoal=e.target.value;render();return}if(e.target.id!=='import')return;let f=e.target.files[0];e.target.value='';if(!f)return;
  try{let s=JSON.parse(await f.text());if(!valid(s))throw Error('Arquivo incompatível. Nada foi alterado.');if(!confirm('Substituir todos os dados atuais por este backup?'))return;await persist(s)}catch(err){alert(err.message)}});
 $('cancel').onclick=()=>$('dlg').close();
 $('prevy').onclick=()=>{if(draft)return;year--;render()};$('nexty').onclick=()=>{if(draft)return;year++;render()};
