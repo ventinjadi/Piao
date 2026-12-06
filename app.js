@@ -26,11 +26,30 @@ const qMonths=q=>['jan–mar','abr–jun','jul–set','out–dez'][qNum(q)-1];
 const GROUPS={Pessoal:'#d39a7c',Profissional:'#d9b866',Relacionamentos:'#8fb08b','Qualidade de vida':'#8fa3c9'};
 const DEFAULT_AREAS=[['Saúde e disposição','Pessoal'],['Desenvolvimento intelectual','Pessoal'],['Equilíbrio emocional','Pessoal'],['Realização e propósito','Profissional'],['Recursos financeiros','Profissional'],['Contribuição social','Profissional'],['Família','Relacionamentos'],['Relacionamento amoroso','Relacionamentos'],['Vida social','Relacionamentos'],['Diversão e hobbies','Qualidade de vida'],['Plenitude e felicidade','Qualidade de vida'],['Espiritualidade','Qualidade de vida']];
 const initial=()=>({version:1,areas:DEFAULT_AREAS.map(([name,group])=>({id:uid(),name,group,color:GROUPS[group]})),reviews:[],goals:[]});
+const QUESTIONS={
+ 'Saúde e disposição':['Tenho energia para o meu dia a dia.','Durmo bem e acordo descansada.','Cuido do corpo com movimento e boa alimentação.'],
+ 'Desenvolvimento intelectual':['Estou aprendendo coisas novas com frequência.','Tenho tempo para estudar o que me interessa.','Sinto que estou evoluindo intelectualmente.'],
+ 'Equilíbrio emocional':['Lido bem com estresse e frustrações.','Me sinto em paz na maior parte dos dias.','Consigo reconhecer e expressar o que sinto.'],
+ 'Realização e propósito':['Meu trabalho ou estudo tem sentido para mim.','Sinto que estou no caminho que quero.','Uso bem as minhas capacidades.'],
+ 'Recursos financeiros':['Meu dinheiro cobre minhas necessidades com folga.','Tenho reserva para imprevistos.','Me sinto no controle das minhas finanças.'],
+ 'Contribuição social':['Contribuo de alguma forma com outras pessoas ou com a comunidade.','Sinto que faço diferença onde estou.','Tenho tempo para causas que importam pra mim.'],
+ 'Família':['Me sinto próxima da minha família.','As relações familiares estão leves.','Passo tempo de qualidade com a família.'],
+ 'Relacionamento amoroso':['Me sinto amada e respeitada na relação.','Conversamos bem e resolvemos os conflitos.','Temos tempo de qualidade juntos.'],
+ 'Vida social':['Tenho amigos com quem posso contar.','Vejo meus amigos com a frequência que gostaria.','Me sinto parte de grupos de que gosto.'],
+ 'Diversão e hobbies':['Tenho tempo para o que me dá prazer.','Me divirto com frequência.','Tenho hobbies que me renovam.'],
+ 'Plenitude e felicidade':['Estou satisfeita com a vida que levo.','Sinto gratidão no dia a dia.','Me sinto feliz na maior parte do tempo.'],
+ 'Espiritualidade':['Me sinto conectada com algo maior ou com meus valores.','Tenho momentos de silêncio, fé ou reflexão.','Minha espiritualidade me sustenta nos dias difíceis.']};
+const GENERIC_Q=['Estou satisfeita com esta área.','Tenho dedicado a ela o tempo que ela pede.','Sinto que ela está evoluindo.'];
+const questionsOf=a=>QUESTIONS[a.name]||GENERIC_Q;
+const AGREE=['Discordo totalmente','Discordo','Mais ou menos','Concordo','Concordo totalmente'];
+const IMP=['Nada','Pouco','Médio','Muito','Essencial'];
+const ansScore=arr=>{let v=(arr||[]).filter(x=>x>=1&&x<=5);return v.length?Math.round((avg(v)-1)/4*10):null};
+const impOf=(r,id)=>r?.importance?.[id]??3;
 const STATUS={andamento:'Em andamento',concluida:'Concluída',parcial:'Parcial',pausada:'Pausada',abandonada:'Abandonada'};
 const ID=/^[a-zA-Z0-9_-]{1,40}$/, num=(x,a,b)=>typeof x==='number'&&isFinite(x)&&x>=a&&x<=b;
 const valid=s=>s&&s.version===1&&Array.isArray(s.areas)&&Array.isArray(s.reviews)&&Array.isArray(s.goals)
  &&s.areas.every(a=>a&&ID.test(a.id)&&typeof a.name==='string'&&typeof a.group==='string'&&/^#[0-9a-fA-F]{6}$/.test(a.color||''))
- &&s.reviews.every(r=>r&&ID.test(r.id)&&/^\d{4}-T[1-4]$/.test(r.q)&&r.scores&&typeof r.scores==='object'&&Object.values(r.scores).every(v=>num(v,0,10))&&(!r.notes||typeof r.notes==='object'))
+ &&s.reviews.every(r=>r&&ID.test(r.id)&&/^\d{4}-T[1-4]$/.test(r.q)&&r.scores&&typeof r.scores==='object'&&Object.values(r.scores).every(v=>num(v,0,10))&&(!r.notes||typeof r.notes==='object')&&(!r.importance||Object.values(r.importance).every(v=>Number.isInteger(v)&&v>=1&&v<=5))&&(!r.answers||Object.values(r.answers).every(a=>Array.isArray(a)&&a.every(v=>v===null||Number.isInteger(v)&&v>=1&&v<=5))))
  &&s.goals.every(g=>g&&ID.test(g.id)&&typeof g.title==='string'&&/^\d{4}(-S[12]|-T[1-4])?$/.test(g.period)&&num(g.progress,0,100)&&STATUS[g.status]&&Array.isArray(g.log||[]));
 
 let state=initial(),user=null,revision=null,busy=false,tab='roda',year=new Date().getFullYear(),selQ=null,draft=null;
@@ -40,7 +59,9 @@ const activeAreas=()=>state.areas.filter(a=>!a.off);
 const sortedReviews=()=>[...state.reviews].sort((a,b)=>a.q<b.q?-1:1);
 const reviewOf=q=>state.reviews.find(r=>r.q===q);
 const prevReview=q=>sortedReviews().filter(r=>r.q<q).pop();
-const revAvg=r=>avg(activeAreas().map(a=>r.scores[a.id]).filter(v=>typeof v==='number'));
+const revAvg=r=>{let w=0,t=0;activeAreas().forEach(a=>{let v=r.scores[a.id];if(typeof v!=='number')return;let i=r.importance?impOf(r,a.id):1;w+=i;t+=i*v});return w?t/w:null};
+const plainAvg=r=>avg(activeAreas().map(a=>r.scores[a.id]).filter(v=>typeof v==='number'));
+const gap=(r,id)=>impOf(r,id)/5*(10-r.scores[id]);
 
 // ---------- Nuvem ----------
 async function load(u){user=u;revision=null;state=initial();$('login').hidden=true;$('app').hidden=true;
@@ -90,12 +111,13 @@ function renderRoda(){
  if(!r)return h+`<div class="card empty"><p>Sem revisão no ${qLabel(selQ)} (${qMonths(selQ)}).</p><p class="section"><button class="primary" data-review="${selQ}">Fazer a revisão do trimestre</button></p></div>`;
  let p=prevReview(selQ),a=revAvg(r),pa=p?revAvg(p):null,d=pa==null?null:a-pa;
  let sorted=[...areas].filter(x=>typeof r.scores[x.id]==='number').sort((x,y)=>r.scores[y.id]-r.scores[x.id]);
- let low=sorted.slice(-3).reverse(),goals=state.goals.filter(g=>covers(g.period,selQ)&&g.status!=='abandonada');
- h+=`<div class="card hero"><div class="row"><div><small>${qLabel(selQ)} · revisado em ${fmtDate(r.date)}</small><h2 style="font-size:34px;margin-top:6px">${n1(a)} <span style="font-size:15px">de média</span></h2></div><div style="text-align:right"><small>${p?'vs '+qShort(p.q):'primeira revisão'}</small><div style="font:bold 22px Georgia">${d==null?'–':(d>0?'+':'')+n1(d)}</div></div></div></div>`;
+ let withImp=!!r.importance,attn=sorted.filter(x=>impOf(r,x.id)>=3&&r.scores[x.id]<=7).sort((x,y)=>gap(r,y.id)-gap(r,x.id)).slice(0,4),wait=withImp?sorted.filter(x=>impOf(r,x.id)<=2&&r.scores[x.id]<=6):[],low=withImp?attn:sorted.slice(-3).reverse(),goals=state.goals.filter(g=>covers(g.period,selQ)&&g.status!=='abandonada');
+ h+=`<div class="card hero"><div class="row"><div><small>${qLabel(selQ)} · revisado em ${fmtDate(r.date)}</small><h2 style="font-size:34px;margin-top:6px">${n1(a)} <span style="font-size:15px">${withImp?'pelo que importa':'de média'}</span></h2>${withImp?`<small>média simples ${n1(plainAvg(r))}</small>`:''}</div><div style="text-align:right"><small>${p?'vs '+qShort(p.q):'primeira revisão'}</small><div style="font:bold 22px Georgia">${d==null?'–':(d>0?'+':'')+n1(d)}</div></div></div></div>`;
  h+=`<div class="two"><div class="card">${wheel(areas,r.scores,p?.scores)}<p class="muted" style="text-align:center">${p?'Linha tracejada: '+qShort(p.q):''}</p></div><div>`;
- h+=`<div class="card"><h3>Áreas</h3>`+sorted.map(x=>{let v=r.scores[x.id],pv=p?.scores[x.id],dd=typeof pv==='number'?v-pv:null;return `<div class="entry"><div><span class="dot" style="background:${x.color}"></span>${esc(x.name)}${r.notes?.[x.id]?`<div class="muted">${esc(r.notes[x.id])}</div>`:''}</div><div><strong>${v}</strong> ${dd==null||dd===0?'<span class="muted">=</span>':`<span class="${dd>0?'up':'down'}">${dd>0?'▲':'▼'}${Math.abs(dd)}</span>`}</div></div>`}).join('')+`</div>`;
+ h+=`<div class="card"><h3>Áreas</h3>`+sorted.map(x=>{let v=r.scores[x.id],pv=p?.scores[x.id],dd=typeof pv==='number'?v-pv:null;return `<div class="entry"><div><span class="dot" style="background:${x.color}"></span>${esc(x.name)}${withImp?`<div class="muted">importância: ${IMP[impOf(r,x.id)-1]}</div>`:''}${r.notes?.[x.id]?`<div class="muted">${esc(r.notes[x.id])}</div>`:''}</div><div><strong>${v}</strong> ${dd==null||dd===0?'<span class="muted">=</span>':`<span class="${dd>0?'up':'down'}">${dd>0?'▲':'▼'}${Math.abs(dd)}</span>`}</div></div>`}).join('')+`</div>`;
  if(r.focus||r.wins||r.lessons)h+=`<div class="card">${r.wins?`<h3>Conquistas</h3><p style="white-space:pre-wrap">${esc(r.wins)}</p>`:''}${r.lessons?`<h3 class="section">Aprendizados</h3><p style="white-space:pre-wrap">${esc(r.lessons)}</p>`:''}${r.focus?`<h3 class="section">Foco do próximo trimestre</h3><p style="white-space:pre-wrap">${esc(r.focus)}</p>`:''}</div>`;
- h+=`<div class="card"><h3>Pedem atenção</h3><p class="muted">As três notas mais baixas.</p>${low.map(x=>`<div class="entry"><div><span class="dot" style="background:${x.color}"></span>${esc(x.name)}</div><strong>${r.scores[x.id]}</strong></div>`).join('')}</div>`;
+ h+=`<div class="card"><h3>Pedem atenção</h3><p class="muted">${withImp?'Importantes pra você e ainda não estão bem.':'As três notas mais baixas.'}</p>${low.length?low.map(x=>`<div class="entry"><div><span class="dot" style="background:${x.color}"></span>${esc(x.name)}${withImp?`<div class="muted">importância: ${IMP[impOf(r,x.id)-1]}</div>`:''}</div><strong>${r.scores[x.id]}</strong></div>`).join(''):'<p class="section">Nada importante está mal. 🎉</p>'}</div>`;
+ if(wait.length)h+=`<div class="card"><h3>Pode esperar</h3><p class="muted">Estão baixas, mas não são prioridade agora. Tudo bem.</p>${wait.map(x=>`<div class="entry"><div><span class="dot" style="background:${x.color}"></span>${esc(x.name)}<div class="muted">importância: ${IMP[impOf(r,x.id)-1]}</div></div><strong>${r.scores[x.id]}</strong></div>`).join('')}</div>`;
  h+=`<div class="card"><div class="row"><h3>Metas deste trimestre</h3><button class="small" data-gotab="metas">Ver metas</button></div>${goals.length?goals.map(goalLine).join(''):'<p class="muted section">Nenhuma meta cobre este trimestre.</p>'}</div>`;
  return h+`<p><button data-review="${selQ}">Editar esta revisão</button></p></div></div>`}
 
@@ -112,13 +134,17 @@ function renderRevisao(){
 function startDraft(q){let r=reviewOf(q),p=prevReview(q),scores={};
  activeAreas().forEach(a=>{let v=r?.scores[a.id]??p?.scores[a.id];scores[a.id]=typeof v==='number'?v:5});
  let goals={};state.goals.filter(g=>covers(g.period,q)&&(g.status!=='abandonada'||g.log?.some(l=>l.q===q))).forEach(g=>{let l=g.log?.find(x=>x.q===q);goals[g.id]={progress:l?l.progress:g.progress,status:l?l.status:g.status,note:l?.note||''}});
- draft={q,id:r?.id||uid(),date:r?.date||today(),scores,notes:{...(r?.notes||{})},wins:r?.wins||'',lessons:r?.lessons||'',focus:r?.focus||'',goals,isNew:!r};
+ let importance={},answers={};activeAreas().forEach(a=>{importance[a.id]=r?.importance?.[a.id]??p?.importance?.[a.id]??3;answers[a.id]=[...(r?.answers?.[a.id]||[null,null,null])]});
+ draft={q,importance,answers,id:r?.id||uid(),date:r?.date||today(),scores,notes:{...(r?.notes||{})},wins:r?.wins||'',lessons:r?.lessons||'',focus:r?.focus||'',goals,isNew:!r};
  tab='revisao';render();scrollTo(0,0)}
 
 function renderDraft(){let d=draft,p=prevReview(d.q);
  let h=`<div class="card hero"><small>Revisão</small><h2 style="margin-top:4px">${qLabel(d.q)}</h2><p class="muted">${qMonths(d.q)}${p?' · comparando com '+qShort(p.q):''}</p></div>`;
- h+=`<div class="card"><h3>1. Como está cada área?</h3><p class="muted">0 = muito insatisfeita · 10 = plenamente satisfeita.</p><label>Data da revisão</label><input type="date" id="d-date" value="${d.date}">`;
- activeAreas().forEach(a=>{let pv=p?.scores[a.id];h+=`<div class="score"><div><span class="dot" style="background:${a.color}"></span><strong>${esc(a.name)}</strong>${typeof pv==='number'?` <span class="muted">antes: ${pv}</span>`:''}</div><span class="val" id="v-${a.id}">${d.scores[a.id]}</span><input type="range" min="0" max="10" step="1" value="${d.scores[a.id]}" data-score="${a.id}" aria-label="Nota de ${esc(a.name)}"><input placeholder="Por quê? (opcional)" data-note="${a.id}" value="${esc(d.notes[a.id]||'')}" style="grid-column:1/3"></div>`});
+ h+=`<div class="card"><h3>1. Como está cada área?</h3><p class="muted">Marque o quanto cada frase vale pra você hoje e quanto a área importa agora. A nota de 0 a 10 sai das respostas.</p><label>Data da revisão</label><input type="date" id="d-date" value="${d.date}">`;
+ activeAreas().forEach(a=>{let pv=p?.scores[a.id];h+=`<div class="qarea"><div class="row"><h3><span class="dot" style="background:${a.color}"></span>${esc(a.name)}</h3>${typeof pv==='number'?`<span class="muted">antes: ${pv}</span>`:''}</div>
+  <p class="qq">Quanto isso importa pra você agora?</p><div class="opts">${IMP.map((l,i)=>`<button type="button" data-imp="${a.id}|${i+1}" class="${d.importance[a.id]===i+1?'on':''}">${l}</button>`).join('')}</div>
+  ${questionsOf(a).map((q,qi)=>`<p class="qq">${esc(q)}</p><div class="opts">${AGREE.map((l,i)=>`<button type="button" data-ans="${a.id}|${qi}|${i+1}" class="${d.answers[a.id][qi]===i+1?'on':''}" title="${l}">${['😞','🙁','😐','🙂','😄'][i]}<small>${l}</small></button>`).join('')}</div>`).join('')}
+  <div class="score"><div><strong>Nota</strong> <span class="muted">calculada pelas respostas; ajuste se quiser</span></div><span class="val" id="v-${a.id}">${d.scores[a.id]}</span><input type="range" min="0" max="10" step="1" value="${d.scores[a.id]}" data-score="${a.id}" aria-label="Nota de ${esc(a.name)}"><input placeholder="Por quê? (opcional)" data-note="${a.id}" value="${esc(d.notes[a.id]||'')}" style="grid-column:1/3"></div></div>`});
  h+=`</div><div class="card"><h3>2. Metas do período</h3><p class="muted">Metas do ano, do semestre e deste trimestre.</p>`;
  let gs=state.goals.filter(g=>d.goals[g.id]).sort((a,b)=>pRank[pScope(b.period)]-pRank[pScope(a.period)]);
  if(!gs.length)h+=`<p class="section muted">Nenhuma meta cobre este trimestre ainda. Você pode criar em Metas depois.</p>`;
@@ -136,11 +162,15 @@ function bindDraft(){let c=$('content');
   else if(t.dataset.gstat)d.goals[t.dataset.gstat].status=t.value;
   else if(t.id==='d-date')d.date=t.value;else if(t.id==='d-wins')d.wins=t.value;else if(t.id==='d-lessons')d.lessons=t.value;else if(t.id==='d-focus')d.focus=t.value};
  c.onchange=c.oninput;
+ c.onclick=e=>{let b=e.target.closest('[data-imp],[data-ans]');if(!b||!draft)return;let d=draft;
+  if(b.dataset.imp){let [id,v]=b.dataset.imp.split('|');d.importance[id]=+v}
+  else{let [id,qi,v]=b.dataset.ans.split('|');d.answers[id][+qi]=+v;let sc=ansScore(d.answers[id]);if(sc!=null){d.scores[id]=sc;$('v-'+id).textContent=sc;c.querySelector(`[data-score="${id}"]`).value=sc}}
+  [...b.parentNode.children].forEach(x=>x.classList.toggle('on',x===b))};
  $('d-cancel').onclick=()=>{draft=null;render()};
  if($('d-del'))$('d-del').onclick=async()=>{if(!confirm('Excluir a revisão do '+qLabel(draft.q)+'? As metas continuam como estão.'))return;let q=draft.q;try{await modify(s=>{s.reviews=s.reviews.filter(r=>r.q!==q);s.goals.forEach(g=>g.log=(g.log||[]).filter(l=>l.q!==q))});draft=null;render()}catch(e){alert(e.message)}};
  $('d-save').onclick=async()=>{let d=draft;if(!/^\d{4}-\d{2}-\d{2}$/.test(d.date)){alert('Informe a data da revisão.');return}
   let notes={};Object.entries(d.notes).forEach(([k,v])=>{if(v.trim())notes[k]=v.trim()});
-  try{await modify(s=>{let r={id:d.id,q:d.q,date:d.date,scores:{...d.scores},notes,wins:d.wins.trim(),lessons:d.lessons.trim(),focus:d.focus.trim()};
+  try{await modify(s=>{let r={id:d.id,q:d.q,date:d.date,scores:{...d.scores},importance:{...d.importance},answers:Object.fromEntries(Object.entries(d.answers).filter(([k,v])=>v.some(x=>x))),notes,wins:d.wins.trim(),lessons:d.lessons.trim(),focus:d.focus.trim()};
    let i=s.reviews.findIndex(x=>x.q===d.q);if(i>=0)s.reviews[i]=r;else s.reviews.push(r);
    Object.entries(d.goals).forEach(([id,x])=>{let g=s.goals.find(g=>g.id===id);if(!g)return;g.log=(g.log||[]).filter(l=>l.q!==d.q);g.log.push({q:d.q,date:d.date,progress:x.progress,status:x.status,note:x.note.trim()});g.log.sort((a,b)=>a.q<b.q?-1:1);
     let last=g.log[g.log.length-1];if(last.q===d.q){g.progress=x.progress;g.status=x.status}})});

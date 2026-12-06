@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#3d4f6b"><title>Pião · Roda da vida</title><meta name="piao-version" content="5"><link rel="icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#3d4f6b"><title>Pião · Roda da vida</title><meta name="piao-version" content="6"><link rel="icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
 *{box-sizing:border-box}body{margin:0;background:#f3efe6;color:#2d3445;font:15px system-ui,sans-serif}
 header{background:#3d4f6b;color:#fff;padding:16px 18px;display:flex;align-items:center;gap:14px}header img{width:50px}
 h1,h2,h3,p{margin:0}h1{font:bold 30px Georgia}h2{font:bold 21px Georgia}h3{font:bold 16px Georgia}
@@ -30,6 +30,7 @@ dialog{width:min(94vw,520px);max-height:90vh;overflow:auto;border:0;border-radiu
 .error{color:#a33540;white-space:pre-wrap}.status{font-size:12px;padding:6px 0;color:#6d7180}
 .login{max-width:420px;margin:35px auto;padding:20px}.login img{width:95px;display:block;margin:auto}.login h2{text-align:center;margin:12px 0}.login button{width:100%;margin-top:10px}
 .empty{text-align:center;padding:26px 10px;color:#6d7180}.section{margin-top:16px}
+.qarea{padding:14px 0 6px;border-bottom:2px solid #ece7dc}.qarea:last-child{border:0}.qq{margin:12px 0 6px;font-size:14px}.opts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.opts button{padding:7px 2px;font-size:12px;font-weight:600;background:#f1efe9;border-color:#e2ddd2;line-height:1.15}.opts button small{display:block;font-size:9.5px;font-weight:500;color:#6d7180;margin-top:2px}.opts .on{background:#3d4f6b;color:#fff;border-color:#3d4f6b}.opts .on small{color:#dfe5ef}.qarea .score{border:0}
 .sticky{position:sticky;bottom:0;background:#f3efe6;padding:10px 0;display:flex;gap:8px;justify-content:flex-end}
 </style></head><body><header><img src="icon.svg" alt=""><div><h1>Pião</h1><small>Gire, revise, reequilibre.</small></div></header><main>
 <section id="login" class="card login"><img src="icon.svg" alt=""><h2>Sua roda da vida</h2><form id="loginform"><label>E-mail</label><input id="email" type="email" required autocomplete="username"><label>Senha</label><input id="password" type="password" required autocomplete="current-password" minlength="6"><button class="primary">Entrar</button><button type="button" id="signup">Criar conta</button></form><button id="google">Entrar com Google</button><p id="loginmsg" class="error"></p></section>
