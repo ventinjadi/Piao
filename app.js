@@ -1,0 +1,225 @@
+'use strict';
+const $=x=>document.getElementById(x);
+const sb=window.supabase?.createClient('https://xnqhbicvmjzqxzqnatqp.supabase.co','sb_publishable_mVvI7bFqNltSEXdX_qjPGw_zyK8v6Q4',{auth:{storageKey:'piao-auth-v1'}});
+const TABLE='piao_state';
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>crypto.randomUUID().replace(/-/g,'').slice(0,16);
+const today=()=>{let d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const fmtDate=s=>s?s.split('-').reverse().join('/'):'';
+const avg=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
+const n1=x=>x==null?'–':x.toLocaleString('pt-BR',{maximumFractionDigits:1,minimumFractionDigits:1});
+
+// ---------- Períodos ----------
+const curQ=()=>{let d=new Date();return d.getFullYear()+'-T'+(Math.floor(d.getMonth()/3)+1)};
+const qYear=q=>+q.slice(0,4), qNum=q=>+q.slice(-1);
+const qLabel=q=>qNum(q)+'º trimestre '+qYear(q), qShort=q=>'T'+qNum(q)+'/'+String(qYear(q)).slice(2);
+const semOf=q=>qYear(q)+'-S'+(qNum(q)<=2?1:2);
+const covers=(p,q)=>p===String(qYear(q))||p===semOf(q)||p===q;
+const pScope=p=>p.length===4?'ano':p.includes('-S')?'semestre':'trimestre';
+const pLabel=p=>{let y=p.slice(0,4);if(p.length===4)return 'Ano '+y;let k=p.slice(-1);return p.includes('-S')?k+'º semestre '+y:k+'º trimestre '+y};
+const pRank={ano:3,semestre:2,trimestre:1};
+const pContains=(big,small)=>{if(big===small)return false;let y=big.slice(0,4);if(small.slice(0,4)!==y)return false;if(pScope(big)==='ano')return true;if(pScope(big)==='semestre'&&pScope(small)==='trimestre')return semOf(small)===big;return false};
+const periodsOf=y=>[String(y),y+'-S1',y+'-S2',y+'-T1',y+'-T2',y+'-T3',y+'-T4'];
+const qMonths=q=>['jan–mar','abr–jun','jul–set','out–dez'][qNum(q)-1];
+
+// ---------- Estado ----------
+const GROUPS={Pessoal:'#d39a7c',Profissional:'#d9b866',Relacionamentos:'#8fb08b','Qualidade de vida':'#8fa3c9'};
+const DEFAULT_AREAS=[['Saúde e disposição','Pessoal'],['Desenvolvimento intelectual','Pessoal'],['Equilíbrio emocional','Pessoal'],['Realização e propósito','Profissional'],['Recursos financeiros','Profissional'],['Contribuição social','Profissional'],['Família','Relacionamentos'],['Relacionamento amoroso','Relacionamentos'],['Vida social','Relacionamentos'],['Diversão e hobbies','Qualidade de vida'],['Plenitude e felicidade','Qualidade de vida'],['Espiritualidade','Qualidade de vida']];
+const initial=()=>({version:1,areas:DEFAULT_AREAS.map(([name,group])=>({id:uid(),name,group,color:GROUPS[group]})),reviews:[],goals:[]});
+const STATUS={andamento:'Em andamento',concluida:'Concluída',parcial:'Parcial',pausada:'Pausada',abandonada:'Abandonada'};
+const ID=/^[a-zA-Z0-9_-]{1,40}$/, num=(x,a,b)=>typeof x==='number'&&isFinite(x)&&x>=a&&x<=b;
+const valid=s=>s&&s.version===1&&Array.isArray(s.areas)&&Array.isArray(s.reviews)&&Array.isArray(s.goals)
+ &&s.areas.every(a=>a&&ID.test(a.id)&&typeof a.name==='string'&&typeof a.group==='string'&&/^#[0-9a-fA-F]{6}$/.test(a.color||''))
+ &&s.reviews.every(r=>r&&ID.test(r.id)&&/^\d{4}-T[1-4]$/.test(r.q)&&r.scores&&typeof r.scores==='object'&&Object.values(r.scores).every(v=>num(v,0,10))&&(!r.notes||typeof r.notes==='object'))
+ &&s.goals.every(g=>g&&ID.test(g.id)&&typeof g.title==='string'&&/^\d{4}(-S[12]|-T[1-4])?$/.test(g.period)&&num(g.progress,0,100)&&STATUS[g.status]&&Array.isArray(g.log||[]));
+
+let state=initial(),user=null,revision=null,busy=false,tab='roda',year=new Date().getFullYear(),selQ=null,draft=null;
+const status=s=>$('status').textContent=s;
+const area=id=>state.areas.find(a=>a.id===id);
+const activeAreas=()=>state.areas.filter(a=>!a.off);
+const sortedReviews=()=>[...state.reviews].sort((a,b)=>a.q<b.q?-1:1);
+const reviewOf=q=>state.reviews.find(r=>r.q===q);
+const prevReview=q=>sortedReviews().filter(r=>r.q<q).pop();
+const revAvg=r=>avg(activeAreas().map(a=>r.scores[a.id]).filter(v=>typeof v==='number'));
+
+// ---------- Nuvem ----------
+async function load(u){user=u;revision=null;state=initial();$('login').hidden=true;$('app').hidden=true;
+ let {data,error}=await sb.from(TABLE).select('data,updated_at').eq('user_id',u.id).maybeSingle();
+ if(error){$('login').hidden=false;$('loginmsg').textContent='Erro ao carregar: '+error.message;return}
+ if(data){if(!valid(data.data)){$('login').hidden=false;$('loginmsg').textContent='Dados incompatíveis. Nenhum dado foi substituído.';return}state=data.data;revision=data.updated_at}
+ $('app').hidden=false;status(data?'✓ Dados carregados da nuvem':'Bem-vinda! Comece pela revisão do trimestre.');render()}
+async function persist(next){if(!user||busy)throw Error('Aguarde a operação anterior.');if(!valid(next))throw Error('Dados inválidos; nada foi salvo.');busy=true;status('Salvando…');
+ try{let updated_at=new Date().toISOString();
+  let q=revision?sb.from(TABLE).update({data:next,updated_at}).eq('user_id',user.id).eq('updated_at',revision):sb.from(TABLE).insert({user_id:user.id,data:next,updated_at});
+  let {data,error}=await q.select('updated_at').maybeSingle();if(error)throw error;if(!data)throw Error('Os dados mudaram em outro aparelho. Recarregue antes de editar.');
+  state=next;revision=data.updated_at;status('✓ Salvo na nuvem · '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}));render()}
+ catch(e){status('⚠ Alteração não salva: '+e.message);throw e}finally{busy=false}}
+async function modify(fn){let next=structuredClone(state);fn(next);await persist(next)}
+
+// ---------- Roda (SVG) ----------
+function wheel(areas,scores,prev){
+ const C=260,R=150,n=areas.length;if(!n)return '';const step=2*Math.PI/n,pt=(r,a)=>[C+r*Math.cos(a),230+r*Math.sin(a)].map(v=>v.toFixed(1));
+ const wedge=(r,a0,a1)=>{if(r<=0)return '';let [x0,y0]=pt(r,a0),[x1,y1]=pt(r,a1);return `M${C} 230L${x0} ${y0}A${r} ${r} 0 0 1 ${x1} ${y1}Z`};
+ let s='<svg class="wheel" viewBox="0 0 520 460" role="img" aria-label="Roda da vida">';
+ areas.forEach((a,i)=>{let a0=-Math.PI/2+i*step,a1=a0+step;s+=`<path d="${wedge(R,a0,a1)}" fill="${a.color}" opacity=".16"/>`});
+ for(let k=2;k<=10;k+=2)s+=`<circle cx="${C}" cy="230" r="${R*k/10}" fill="none" stroke="#2d344522" stroke-width="${k===10?1.4:.8}"/>`;
+ areas.forEach((a,i)=>{let a0=-Math.PI/2+i*step,a1=a0+step,v=scores[a.id];if(typeof v==='number')s+=`<path d="${wedge(R*v/10,a0,a1)}" fill="${a.color}" opacity=".92" stroke="#fffdf8" stroke-width="1.5"/>`;
+  let [lx,ly]=pt(R,a0);s+=`<line x1="${C}" y1="230" x2="${lx}" y2="${ly}" stroke="#fffdf8" stroke-width="2"/>`;
+  let p=prev?.[a.id];if(typeof p==='number'&&p>0){let [x0,y0]=pt(R*p/10,a0),[x1,y1]=pt(R*p/10,a1);s+=`<path d="M${x0} ${y0}A${R*p/10} ${R*p/10} 0 0 1 ${x1} ${y1}" fill="none" stroke="#2d3445" stroke-width="2" stroke-dasharray="4 4"/>`}
+  let mid=a0+step/2,[tx,ty]=pt(R+16,mid),cos=Math.cos(mid),anchor=Math.abs(cos)<.25?'middle':cos>0?'start':'end';
+  let words=a.name.split(' '),lines=[],cur='';words.forEach(w=>{if((cur+' '+w).trim().length>14&&cur){lines.push(cur);cur=w}else cur=(cur+' '+w).trim()});lines.push(cur);lines=lines.slice(0,2);
+  let dy=Math.sin(mid)<-.5?-(lines.length)*13+4:Math.sin(mid)>.5?10:-(lines.length-1)*6.5+4;
+  s+=`<text x="${tx}" y="${(+ty+dy).toFixed(1)}" text-anchor="${anchor}" font-size="12.5" fill="#2d3445">`+lines.map((l,j)=>`<tspan x="${tx}" dy="${j?14:0}">${esc(l)}</tspan>`).join('')+(typeof v==='number'?`<tspan font-weight="700" dx="5">${v}</tspan>`:'')+'</text>'});
+ return s+'</svg>'}
+
+// ---------- Telas ----------
+const TABS=[['roda','◎ Roda'],['revisao','✎ Revisão'],['metas','◇ Metas'],['evolucao','↗ Evolução'],['ajustes','⚙ Ajustes']];
+function render(){
+ $('year').textContent=year;
+ $('nav').innerHTML=TABS.map(([k,l])=>`<button type="button" data-tab="${k}" class="${tab===k?'on':''}">${l}</button>`).join('');
+ $('content').innerHTML=({roda:renderRoda,revisao:renderRevisao,metas:renderMetas,evolucao:renderEvolucao,ajustes:renderAjustes})[tab]();
+ if(tab==='revisao'&&draft)bindDraft();}
+
+function qChips(sel,attr){return '<div class="chips">'+[1,2,3,4].map(k=>{let q=year+'-T'+k,r=reviewOf(q);return `<button type="button" ${attr}="${q}" class="${q===sel?'on':''}">T${k}${r?' ✓':''}</button>`}).join('')+'</div>'}
+
+function renderRoda(){
+ let inYear=sortedReviews().filter(r=>qYear(r.q)===year);
+ if(!selQ||qYear(selQ)!==year)selQ=inYear.length?inYear[inYear.length-1].q:(qYear(curQ())===year?curQ():year+'-T1');
+ let r=reviewOf(selQ),areas=activeAreas();
+ let h=`<div class="row section"><h2>Roda da vida</h2>${qChips(selQ,'data-q')}</div>`;
+ if(!r)return h+`<div class="card empty"><p>Sem revisão no ${qLabel(selQ)} (${qMonths(selQ)}).</p><p class="section"><button class="primary" data-review="${selQ}">Fazer a revisão do trimestre</button></p></div>`;
+ let p=prevReview(selQ),a=revAvg(r),pa=p?revAvg(p):null,d=pa==null?null:a-pa;
+ let sorted=[...areas].filter(x=>typeof r.scores[x.id]==='number').sort((x,y)=>r.scores[y.id]-r.scores[x.id]);
+ let low=sorted.slice(-3).reverse(),goals=state.goals.filter(g=>covers(g.period,selQ)&&g.status!=='abandonada');
+ h+=`<div class="card hero"><div class="row"><div><small>${qLabel(selQ)} · revisado em ${fmtDate(r.date)}</small><h2 style="font-size:34px;margin-top:6px">${n1(a)} <span style="font-size:15px">de média</span></h2></div><div style="text-align:right"><small>${p?'vs '+qShort(p.q):'primeira revisão'}</small><div style="font:bold 22px Georgia">${d==null?'–':(d>0?'+':'')+n1(d)}</div></div></div></div>`;
+ h+=`<div class="two"><div class="card">${wheel(areas,r.scores,p?.scores)}<p class="muted" style="text-align:center">${p?'Linha tracejada: '+qShort(p.q):''}</p></div><div>`;
+ h+=`<div class="card"><h3>Áreas</h3>`+sorted.map(x=>{let v=r.scores[x.id],pv=p?.scores[x.id],dd=typeof pv==='number'?v-pv:null;return `<div class="entry"><div><span class="dot" style="background:${x.color}"></span>${esc(x.name)}${r.notes?.[x.id]?`<div class="muted">${esc(r.notes[x.id])}</div>`:''}</div><div><strong>${v}</strong> ${dd==null||dd===0?'<span class="muted">=</span>':`<span class="${dd>0?'up':'down'}">${dd>0?'▲':'▼'}${Math.abs(dd)}</span>`}</div></div>`}).join('')+`</div>`;
+ if(r.focus||r.wins||r.lessons)h+=`<div class="card">${r.wins?`<h3>Conquistas</h3><p style="white-space:pre-wrap">${esc(r.wins)}</p>`:''}${r.lessons?`<h3 class="section">Aprendizados</h3><p style="white-space:pre-wrap">${esc(r.lessons)}</p>`:''}${r.focus?`<h3 class="section">Foco do próximo trimestre</h3><p style="white-space:pre-wrap">${esc(r.focus)}</p>`:''}</div>`;
+ h+=`<div class="card"><h3>Pedem atenção</h3><p class="muted">As três notas mais baixas.</p>${low.map(x=>`<div class="entry"><div><span class="dot" style="background:${x.color}"></span>${esc(x.name)}</div><strong>${r.scores[x.id]}</strong></div>`).join('')}</div>`;
+ h+=`<div class="card"><div class="row"><h3>Metas deste trimestre</h3><button class="small" data-gotab="metas">Ver metas</button></div>${goals.length?goals.map(goalLine).join(''):'<p class="muted section">Nenhuma meta cobre este trimestre.</p>'}</div>`;
+ return h+`<p><button data-review="${selQ}">Editar esta revisão</button></p></div></div>`}
+
+function goalLine(g){let a=area(g.area),kids=state.goals.filter(k=>k.parent===g.id&&k.status!=='abandonada'),ka=avg(kids.map(k=>k.progress));
+ return `<div class="entry" data-goal="${g.id}" style="cursor:pointer"><div><strong>${esc(g.title)}</strong><div>${a?`<span class="tag" style="background:${a.color}44">${esc(a.name)}</span>`:''}<span class="tag">${pLabel(g.period)}</span><span class="tag">${STATUS[g.status]}</span></div><div class="bar"><i style="width:${g.progress}%;${g.status==='concluida'?'background:#3d7a5a':''}"></i></div>${kids.length?`<div class="muted">${kids.length} meta${kids.length>1?'s':''} ligada${kids.length>1?'s':''} · média ${Math.round(ka)}%</div>`:''}${g.parent&&state.goals.find(x=>x.id===g.parent)?`<div class="muted">↳ parte de: ${esc(state.goals.find(x=>x.id===g.parent).title)}</div>`:''}</div><strong>${g.progress}%</strong></div>`}
+
+function renderRevisao(){
+ if(draft)return renderDraft();
+ let h=`<div class="row section"><h2>Revisões de ${year}</h2></div><p class="muted">A cada trimestre: dê nota de 0 a 10 para cada área, atualize as metas do ano, do semestre e do trimestre e anote o que aprendeu.</p>`;
+ [1,2,3,4].forEach(k=>{let q=year+'-T'+k,r=reviewOf(q),isCur=q===curQ(),gs=state.goals.filter(g=>covers(g.period,q)&&g.status!=='abandonada');
+  h+=`<div class="card"${isCur?' style="border:2px solid #3d4f6b"':''}><div class="row"><div><h3>${k}º trimestre <span class="muted">${qMonths(q)}${isCur?' · atual':''}</span></h3><p class="muted">${r?'Revisado em '+fmtDate(r.date)+' · média '+n1(revAvg(r)):'Ainda não revisado'} · ${gs.length} meta${gs.length===1?'':'s'} no período</p></div><button class="${r?'':'primary'}" data-review="${q}">${r?'Editar':'Revisar'}</button></div></div>`});
+ return h}
+
+function startDraft(q){let r=reviewOf(q),p=prevReview(q),scores={};
+ activeAreas().forEach(a=>{let v=r?.scores[a.id]??p?.scores[a.id];scores[a.id]=typeof v==='number'?v:5});
+ let goals={};state.goals.filter(g=>covers(g.period,q)&&(g.status!=='abandonada'||g.log?.some(l=>l.q===q))).forEach(g=>{let l=g.log?.find(x=>x.q===q);goals[g.id]={progress:l?l.progress:g.progress,status:l?l.status:g.status,note:l?.note||''}});
+ draft={q,id:r?.id||uid(),date:r?.date||today(),scores,notes:{...(r?.notes||{})},wins:r?.wins||'',lessons:r?.lessons||'',focus:r?.focus||'',goals,isNew:!r};
+ tab='revisao';render();scrollTo(0,0)}
+
+function renderDraft(){let d=draft,p=prevReview(d.q);
+ let h=`<div class="card hero"><small>Revisão</small><h2 style="margin-top:4px">${qLabel(d.q)}</h2><p class="muted">${qMonths(d.q)}${p?' · comparando com '+qShort(p.q):''}</p></div>`;
+ h+=`<div class="card"><h3>1. Como está cada área?</h3><p class="muted">0 = muito insatisfeita · 10 = plenamente satisfeita.</p><label>Data da revisão</label><input type="date" id="d-date" value="${d.date}">`;
+ activeAreas().forEach(a=>{let pv=p?.scores[a.id];h+=`<div class="score"><div><span class="dot" style="background:${a.color}"></span><strong>${esc(a.name)}</strong>${typeof pv==='number'?` <span class="muted">antes: ${pv}</span>`:''}</div><span class="val" id="v-${a.id}">${d.scores[a.id]}</span><input type="range" min="0" max="10" step="1" value="${d.scores[a.id]}" data-score="${a.id}" aria-label="Nota de ${esc(a.name)}"><input placeholder="Por quê? (opcional)" data-note="${a.id}" value="${esc(d.notes[a.id]||'')}" style="grid-column:1/3"></div>`});
+ h+=`</div><div class="card"><h3>2. Metas do período</h3><p class="muted">Metas do ano, do semestre e deste trimestre.</p>`;
+ let gs=state.goals.filter(g=>d.goals[g.id]).sort((a,b)=>pRank[pScope(b.period)]-pRank[pScope(a.period)]);
+ if(!gs.length)h+=`<p class="section muted">Nenhuma meta cobre este trimestre ainda. Você pode criar em Metas depois.</p>`;
+ let lastScope='';gs.forEach(g=>{let x=d.goals[g.id],sc=pScope(g.period),a=area(g.area);if(sc!==lastScope){h+=`<h3 class="section" style="font-size:14px;color:#6d7180">${pLabel(g.period)}</h3>`;lastScope=sc}
+  h+=`<div class="goalrev"><div class="row"><strong>${esc(g.title)}</strong><span class="val" id="gp-${g.id}" style="font-weight:700">${x.progress}%</span></div>${a?`<span class="tag" style="background:${a.color}44">${esc(a.name)}</span>`:''}<input type="range" min="0" max="100" step="5" value="${x.progress}" data-gprog="${g.id}" aria-label="Progresso de ${esc(g.title)}"><div class="grid"><select data-gstat="${g.id}">${Object.entries(STATUS).map(([k,l])=>`<option value="${k}"${x.status===k?' selected':''}>${l}</option>`).join('')}</select><input placeholder="Comentário" data-gnote="${g.id}" value="${esc(x.note)}"></div></div>`});
+ h+=`</div><div class="card"><h3>3. Reflexão</h3><label>O que deu certo / conquistas</label><textarea id="d-wins">${esc(d.wins)}</textarea><label>O que aprendi / o que não funcionou</label><textarea id="d-lessons">${esc(d.lessons)}</textarea><label>Foco do próximo trimestre</label><textarea id="d-focus">${esc(d.focus)}</textarea></div>`;
+ return h+`<div class="sticky">${d.isNew?'':'<button type="button" class="danger" id="d-del">Excluir revisão</button>'}<button type="button" id="d-cancel">Cancelar</button><button type="button" class="primary" id="d-save">Salvar revisão</button></div>`}
+
+function bindDraft(){let c=$('content');
+ c.oninput=e=>{let t=e.target,d=draft;if(!d)return;
+  if(t.dataset.score){d.scores[t.dataset.score]=+t.value;$('v-'+t.dataset.score).textContent=t.value}
+  else if(t.dataset.note)d.notes[t.dataset.note]=t.value;
+  else if(t.dataset.gprog){d.goals[t.dataset.gprog].progress=+t.value;$('gp-'+t.dataset.gprog).textContent=t.value+'%';let s=c.querySelector(`[data-gstat="${t.dataset.gprog}"]`);if(+t.value===100&&s.value==='andamento'){s.value='concluida';d.goals[t.dataset.gprog].status='concluida'}}
+  else if(t.dataset.gnote)d.goals[t.dataset.gnote].note=t.value;
+  else if(t.dataset.gstat)d.goals[t.dataset.gstat].status=t.value;
+  else if(t.id==='d-date')d.date=t.value;else if(t.id==='d-wins')d.wins=t.value;else if(t.id==='d-lessons')d.lessons=t.value;else if(t.id==='d-focus')d.focus=t.value};
+ c.onchange=c.oninput;
+ $('d-cancel').onclick=()=>{draft=null;render()};
+ if($('d-del'))$('d-del').onclick=async()=>{if(!confirm('Excluir a revisão do '+qLabel(draft.q)+'? As metas continuam como estão.'))return;let q=draft.q;try{await modify(s=>{s.reviews=s.reviews.filter(r=>r.q!==q);s.goals.forEach(g=>g.log=(g.log||[]).filter(l=>l.q!==q))});draft=null;render()}catch(e){alert(e.message)}};
+ $('d-save').onclick=async()=>{let d=draft;if(!/^\d{4}-\d{2}-\d{2}$/.test(d.date)){alert('Informe a data da revisão.');return}
+  let notes={};Object.entries(d.notes).forEach(([k,v])=>{if(v.trim())notes[k]=v.trim()});
+  try{await modify(s=>{let r={id:d.id,q:d.q,date:d.date,scores:{...d.scores},notes,wins:d.wins.trim(),lessons:d.lessons.trim(),focus:d.focus.trim()};
+   let i=s.reviews.findIndex(x=>x.q===d.q);if(i>=0)s.reviews[i]=r;else s.reviews.push(r);
+   Object.entries(d.goals).forEach(([id,x])=>{let g=s.goals.find(g=>g.id===id);if(!g)return;g.log=(g.log||[]).filter(l=>l.q!==d.q);g.log.push({q:d.q,date:d.date,progress:x.progress,status:x.status,note:x.note.trim()});g.log.sort((a,b)=>a.q<b.q?-1:1);
+    let last=g.log[g.log.length-1];if(last.q===d.q){g.progress=x.progress;g.status=x.status}})});
+   selQ=d.q;draft=null;tab='roda';render();scrollTo(0,0)}catch(e){alert(e.message)}}}
+
+function renderMetas(){
+ let h=`<div class="row section"><h2>Metas de ${year}</h2><button class="primary" data-newgoal="${year}">＋ Meta</button></div>`;
+ let ys=state.goals.filter(g=>g.period.startsWith(String(year))),done=ys.filter(g=>g.status==='concluida').length,act=ys.filter(g=>g.status!=='abandonada');
+ h+=`<div class="grid g4"><div class="tile"><small>Metas</small><strong>${ys.length}</strong></div><div class="tile"><small>Concluídas</small><strong>${done}</strong></div><div class="tile"><small>Progresso médio</small><strong>${act.length?Math.round(avg(act.map(g=>g.progress)))+'%':'–'}</strong></div><div class="tile"><small>Trimestre atual</small><strong>${qYear(curQ())===year?'T'+qNum(curQ()):'–'}</strong></div></div>`;
+ periodsOf(year).forEach(p=>{let gs=ys.filter(g=>g.period===p);let sc=pScope(p),isCur=qYear(curQ())===year&&covers(p,curQ());
+  if(!gs.length&&sc==='trimestre'&&!isCur){h+=`<div class="card" style="padding:12px 16px"><div class="row"><h3>${pLabel(p)} <span class="muted">${qMonths(p)}</span></h3><button class="small" data-newgoal="${p}">＋</button></div></div>`;return}
+  h+=`<div class="card"><div class="row"><h3>${pLabel(p)}${sc==='trimestre'?` <span class="muted">${qMonths(p)}</span>`:''}${isCur&&sc!=='ano'?' <span class="tag">atual</span>':''}</h3><button class="small" data-newgoal="${p}">＋</button></div>${gs.length?gs.map(goalLine).join(''):`<p class="muted section">${sc==='ano'?'Comece pelas metas grandes do ano. Depois quebre em metas de semestre e trimestre.':'Nenhuma meta.'}</p>`}</div>`});
+ return h}
+
+function goalDialog(g,preset){let isNew=!g;g=g||{id:uid(),title:'',area:'',period:preset||String(year),parent:'',progress:0,status:'andamento',note:'',log:[]};
+ let parents=p=>state.goals.filter(x=>x.id!==g.id&&pContains(x.period,p));
+ let parentOpts=p=>'<option value="">Nenhuma</option>'+parents(p).map(x=>`<option value="${x.id}"${x.id===g.parent?' selected':''}>${esc(x.title)} (${pLabel(x.period)})</option>`).join('');
+ let ys=[...new Set([year,year+1,qYear(g.period)])].sort();
+ $('dt').textContent=isNew?'Nova meta':'Editar meta';
+ $('fields').innerHTML=`<label>Meta</label><input id="g-title" required maxlength="160" value="${esc(g.title)}" placeholder="Ex.: Correr 10 km"><label>Área da vida</label><select id="g-area"><option value="">Sem área</option>${state.areas.filter(a=>!a.off||a.id===g.area).map(a=>`<option value="${a.id}"${a.id===g.area?' selected':''}>${esc(a.name)}</option>`).join('')}</select><label>Horizonte</label><select id="g-period">${ys.map(y=>periodsOf(y).map(p=>`<option value="${p}"${p===g.period?' selected':''}>${pLabel(p)}</option>`).join('')).join('')}</select><label>Faz parte de</label><select id="g-parent">${parentOpts(g.period)}</select><label>Progresso: <span id="g-pv">${g.progress}%</span></label><input type="range" id="g-prog" min="0" max="100" step="5" value="${g.progress}" style="padding:0"><label>Situação</label><select id="g-status">${Object.entries(STATUS).map(([k,l])=>`<option value="${k}"${k===g.status?' selected':''}>${l}</option>`).join('')}</select><label>Como vou medir / observações</label><textarea id="g-note">${esc(g.note||'')}</textarea>${g.log?.length?`<h3 class="section">Histórico das revisões</h3>${g.log.map(l=>`<div class="entry"><div>${qShort(l.q)} · ${STATUS[l.status]}${l.note?`<div class="muted">${esc(l.note)}</div>`:''}</div><strong>${l.progress}%</strong></div>`).join('')}`:''}`;
+ $('g-period').onchange=()=>{let cur=$('g-parent').value;$('g-parent').innerHTML=parentOpts($('g-period').value);if([...$('g-parent').options].some(o=>o.value===cur))$('g-parent').value=cur};
+ $('g-prog').oninput=()=>$('g-pv').textContent=$('g-prog').value+'%';
+ $('delete').hidden=isNew;$('err').textContent='';
+ $('delete').onclick=async()=>{if(!confirm('Excluir esta meta? Metas ligadas a ela ficam soltas.'))return;try{await modify(s=>{s.goals=s.goals.filter(x=>x.id!==g.id);s.goals.forEach(x=>{if(x.parent===g.id)x.parent=''})});$('dlg').close()}catch(e){$('err').textContent=e.message}};
+ $('editor').onsubmit=async e=>{e.preventDefault();let t=$('g-title').value.trim();if(!t){$('err').textContent='Dê um nome para a meta.';return}
+  let next={...g,title:t,area:$('g-area').value,period:$('g-period').value,parent:$('g-parent').value,progress:+$('g-prog').value,status:$('g-status').value,note:$('g-note').value.trim()};
+  if(next.parent&&!pContains(state.goals.find(x=>x.id===next.parent)?.period||'',next.period))next.parent='';
+  try{await modify(s=>{let i=s.goals.findIndex(x=>x.id===g.id);if(i>=0)s.goals[i]=next;else s.goals.push(next);if(pScope(next.period)!==pScope(g.period)||next.period!==g.period)s.goals.forEach(x=>{if(x.parent===next.id&&!pContains(next.period,x.period))x.parent=''})});$('dlg').close()}catch(e){$('err').textContent=e.message}};
+ $('dlg').showModal()}
+
+function heatColor(v){return `hsl(${8+v*12} 50% ${88-Math.abs(v-5)*1.2}%)`}
+function renderEvolucao(){let rs=sortedReviews(),areas=activeAreas();
+ let h=`<div class="row section"><h2>Evolução</h2></div>`;
+ if(!rs.length)return h+`<div class="card empty">Faça a primeira revisão para começar a ver a evolução.</div>`;
+ let pts=rs.map(r=>revAvg(r)),W=600,H=180,px=i=>rs.length===1?W/2:30+i*(W-60)/(rs.length-1),py=v=>H-25-(v/10)*(H-45);
+ h+=`<div class="card"><h3>Média da roda</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block">`+[0,5,10].map(v=>`<line x1="20" x2="${W-10}" y1="${py(v)}" y2="${py(v)}" stroke="#2d344518"/><text x="2" y="${py(v)+4}" font-size="11" fill="#6d7180">${v}</text>`).join('')+`<polyline fill="none" stroke="#3d4f6b" stroke-width="2.5" points="${pts.map((v,i)=>px(i)+','+py(v)).join(' ')}"/>`+pts.map((v,i)=>`<circle cx="${px(i)}" cy="${py(v)}" r="4.5" fill="#3d4f6b"/><text x="${px(i)}" y="${py(v)-10}" text-anchor="middle" font-size="12" font-weight="700" fill="#2d3445">${n1(v)}</text><text x="${px(i)}" y="${H-6}" text-anchor="middle" font-size="11" fill="#6d7180">${qShort(rs[i].q)}</text>`).join('')+`</svg></div>`;
+ let last=rs.slice(-8);
+ h+=`<div class="card"><h3>Notas por área</h3><p class="muted">Últimas ${last.length} revisões.</p><div class="heat section"><table><tr><th>Área</th>${last.map(r=>`<th>${qShort(r.q)}</th>`).join('')}<th>Δ</th></tr>`+areas.map(a=>{let vals=last.map(r=>r.scores[a.id]),f=vals.find(v=>typeof v==='number'),l=[...vals].reverse().find(v=>typeof v==='number'),dd=f!=null&&l!=null?l-f:null;return `<tr><td><span class="dot" style="background:${a.color}"></span>${esc(a.name)}</td>${vals.map(v=>typeof v==='number'?`<td style="background:${heatColor(v)}">${v}</td>`:'<td>–</td>').join('')}<td>${dd==null||dd===0?'=':`<span class="${dd>0?'up':'down'}">${dd>0?'+':''}${dd}</span>`}</td></tr>`}).join('')+`</table></div></div>`;
+ let years=[...new Set(state.goals.map(g=>+g.period.slice(0,4)))].sort();
+ if(years.length)h+=`<div class="card"><h3>Metas por ano</h3>`+years.map(y=>{let gs=state.goals.filter(g=>+g.period.slice(0,4)===y),act=gs.filter(g=>g.status!=='abandonada'),dn=gs.filter(g=>g.status==='concluida').length;return `<div class="entry"><div><strong>${y}</strong><div class="muted">${gs.length} metas · ${dn} concluídas</div><div class="bar"><i style="width:${act.length?avg(act.map(g=>g.progress)):0}%"></i></div></div><strong>${act.length?Math.round(avg(act.map(g=>g.progress)))+'%':'–'}</strong></div>`}).join('')+`</div>`;
+ return h}
+
+function renderAjustes(){
+ let h=`<div class="row section"><h2>Áreas da roda</h2><button class="primary" id="addarea">＋ Área</button></div><div class="card">`+state.areas.map(a=>`<div class="entry" data-area="${a.id}" style="cursor:pointer;${a.off?'opacity:.5':''}"><div><span class="dot" style="background:${a.color}"></span>${esc(a.name)}<div class="muted">${esc(a.group)}${a.off?' · fora da roda':''}</div></div><span class="muted">editar</span></div>`).join('')+`</div>`;
+ h+=`<div class="card"><h3>Cópia de segurança</h3><p class="muted">Baixe seus dados em JSON ou restaure uma cópia.</p><div class="row section"><button id="export">Baixar backup</button><label class="small" style="margin:0"><input type="file" id="import" accept="application/json" hidden><span style="display:inline-block;padding:10px;border-radius:10px;background:#e6e9f0;cursor:pointer">Restaurar backup</span></label></div></div>`;
+ return h}
+
+function areaDialog(a){let isNew=!a;a=a||{id:uid(),name:'',group:'Pessoal',color:GROUPS.Pessoal};
+ let used=state.reviews.some(r=>a.id in r.scores)||state.goals.some(g=>g.area===a.id);
+ $('dt').textContent=isNew?'Nova área':'Editar área';
+ $('fields').innerHTML=`<label>Nome</label><input id="a-name" required maxlength="40" value="${esc(a.name)}"><label>Grupo</label><input id="a-group" list="groups" maxlength="30" value="${esc(a.group)}"><datalist id="groups">${[...new Set([...Object.keys(GROUPS),...state.areas.map(x=>x.group)])].map(g=>`<option value="${esc(g)}">`).join('')}</datalist><label>Cor</label><input type="color" id="a-color" value="${a.color}" style="height:44px">${isNew?'':`<label><input type="checkbox" id="a-off" style="width:auto"${a.off?' checked':''}> Tirar da roda (mantém o histórico)</label>`}`;
+ $('a-group').onchange=()=>{let c=GROUPS[$('a-group').value];if(c)$('a-color').value=c};
+ $('delete').hidden=isNew;$('err').textContent='';
+ $('delete').onclick=async()=>{if(used){$('err').textContent='Esta área já tem notas ou metas. Use "Tirar da roda" para escondê-la sem perder o histórico.';return}if(!confirm('Excluir esta área?'))return;try{await modify(s=>{s.areas=s.areas.filter(x=>x.id!==a.id)});$('dlg').close()}catch(e){$('err').textContent=e.message}};
+ $('editor').onsubmit=async e=>{e.preventDefault();let nm=$('a-name').value.trim();if(!nm){$('err').textContent='Dê um nome.';return}
+  let next={...a,name:nm,group:$('a-group').value.trim()||'Outros',color:$('a-color').value};if(!isNew){if($('a-off').checked)next.off=true;else delete next.off}
+  try{await modify(s=>{let i=s.areas.findIndex(x=>x.id===a.id);if(i>=0)s.areas[i]=next;else s.areas.push(next)});$('dlg').close()}catch(e){$('err').textContent=e.message}};
+ $('dlg').showModal()}
+
+// ---------- Eventos ----------
+document.addEventListener('click',e=>{let t=e.target.closest('button,[data-goal],[data-area]');if(!t)return;let ds=t.dataset;
+ if(ds.tab){if(draft&&ds.tab!=='revisao'&&!confirm('Sair sem salvar a revisão?'))return;if(ds.tab!=='revisao')draft=null;tab=ds.tab;render()}
+ else if(ds.gotab){tab=ds.gotab;render()}
+ else if(ds.q){selQ=ds.q;render()}
+ else if(ds.review)startDraft(ds.review);
+ else if(ds.newgoal)goalDialog(null,ds.newgoal);
+ else if(ds.goal)goalDialog(state.goals.find(g=>g.id===ds.goal));
+ else if(ds.area)areaDialog(area(ds.area));
+ else if(t.id==='addarea')areaDialog(null);
+ else if(t.id==='export'){let b=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download='piao-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}});
+document.addEventListener('change',async e=>{if(e.target.id!=='import')return;let f=e.target.files[0];e.target.value='';if(!f)return;
+ try{let s=JSON.parse(await f.text());if(!valid(s))throw Error('Arquivo incompatível. Nada foi alterado.');if(!confirm('Substituir todos os dados atuais por este backup?'))return;await persist(s)}catch(err){alert(err.message)}});
+$('cancel').onclick=()=>$('dlg').close();
+$('prevy').onclick=()=>{if(draft)return;year--;render()};$('nexty').onclick=()=>{if(draft)return;year++;render()};
+
+// ---------- Login ----------
+$('loginform').onsubmit=async e=>{e.preventDefault();$('loginmsg').textContent='Entrando…';try{let {data,error}=await sb.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)throw error;await load(data.user)}catch(e){$('loginmsg').textContent=e.message}};
+$('signup').onclick=async()=>{if(!$('loginform').reportValidity())return;$('loginmsg').textContent='Criando conta…';try{let {data,error}=await sb.auth.signUp({email:$('email').value,password:$('password').value,options:{emailRedirectTo:location.origin+location.pathname}});if(error)throw error;if(data.session)await load(data.user);else $('loginmsg').textContent='Confira seu e-mail para confirmar a conta.'}catch(e){$('loginmsg').textContent=e.message}};
+$('google').onclick=async()=>{try{let {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)throw error}catch(e){$('loginmsg').textContent=e.message}};
+$('logout').onclick=async()=>{if(draft&&!confirm('Sair sem salvar a revisão?'))return;await sb.auth.signOut();user=null;revision=null;draft=null;state=initial();$('app').hidden=true;$('login').hidden=false;$('loginmsg').textContent=''};
+(async()=>{if(!sb){$('loginmsg').textContent='Não foi possível carregar o Supabase. Verifique a conexão.';return}try{let {data,error}=await sb.auth.getSession();if(error)throw error;if(data.session)await load(data.session.user)}catch(e){$('loginmsg').textContent=e.message}})();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

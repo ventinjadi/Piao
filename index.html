@@ -1,0 +1,39 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#3d4f6b"><title>Pião · Roda da vida</title><meta name="piao-version" content="1"><link rel="icon" href="icon.svg"><link rel="manifest" href="manifest.webmanifest"><style>
+*{box-sizing:border-box}body{margin:0;background:#f3efe6;color:#2d3445;font:15px system-ui,sans-serif}
+header{background:#3d4f6b;color:#fff;padding:16px 18px;display:flex;align-items:center;gap:14px}header img{width:50px}
+h1,h2,h3,p{margin:0}h1{font:bold 30px Georgia}h2{font:bold 21px Georgia}h3{font:bold 16px Georgia}
+small,.muted{color:#6d7180}header small{color:#dfe5ef}.muted{font-size:12px}
+main{max-width:980px;margin:auto;padding:14px 14px 90px}
+.card{background:#fffdf8;border:1px solid #e2dccf;border-radius:18px;padding:16px;margin:12px 0}
+.hero{background:#3d4f6b;color:#fff;border:0}.hero small,.hero .muted{color:#dfe5ef}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}@media(min-width:700px){.grid.g4{grid-template-columns:repeat(4,minmax(0,1fr))}.two{display:grid;grid-template-columns:1.1fr 1fr;gap:14px;align-items:start}}
+.tile{border-radius:14px;background:#fffdf8;border:1px solid #e2dccf;padding:12px}.tile strong{display:block;font-size:22px;margin-top:4px}
+button,input,select,textarea{font:inherit;border:1px solid #d6d3c9;border-radius:10px;padding:10px;background:#fff;color:#2d3445;min-width:0}
+button{cursor:pointer;font-weight:600;background:#e6e9f0}button.primary{background:#3d4f6b;color:#fff;border-color:#3d4f6b}button.danger{color:#a33540;background:#f9e5e5}button.small{padding:6px 10px;font-size:13px}button:disabled{opacity:.5}
+input,select,textarea{width:100%}textarea{min-height:70px;resize:vertical}label{display:block;font-weight:600;margin:12px 0 4px}
+nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px 0}@media(min-width:640px){nav{grid-template-columns:repeat(5,minmax(0,1fr))}}
+nav button{min-height:43px;font-size:13px;padding:8px 5px}nav .on,.chips .on{background:#3d4f6b;color:#fff;border-color:#3d4f6b}
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{padding:7px 12px;font-size:13px}
+.yearnav{display:flex;gap:6px;align-items:center}.yearnav strong{font:bold 20px Georgia;min-width:56px;text-align:center}
+.bar{height:9px;background:#e8e6df;border-radius:8px;overflow:hidden;margin:7px 0}.bar i{display:block;height:100%;background:#6f8f7a}
+.entry{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid #ece7dc}.entry:last-child{border:0}.entry>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px;background:#eceae3;color:#4b5060;margin:2px 4px 2px 0}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.up{color:#2f7a52;font-weight:700}.down{color:#b04a3f;font-weight:700}
+.wheel{width:100%;max-width:470px;display:block;margin:auto}
+.score{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;padding:10px 0;border-bottom:1px solid #ece7dc}.score input[type=range]{grid-column:1/3;padding:0;accent-color:#3d4f6b}.score .val{font:bold 20px Georgia;min-width:34px;text-align:right}
+.goalrev{padding:12px 0;border-bottom:1px solid #ece7dc}.goalrev input[type=range]{padding:0;accent-color:#6f8f7a}
+.heat{overflow:auto}.heat table{border-collapse:collapse;font-size:13px;min-width:100%}.heat td,.heat th{padding:6px 8px;text-align:center;border-bottom:1px solid #ece7dc;white-space:nowrap}.heat td:first-child,.heat th:first-child{text-align:left;position:sticky;left:0;background:#fffdf8}
+.child{margin-left:16px;border-left:3px solid #e2dccf;padding-left:10px}
+dialog{width:min(94vw,520px);max-height:90vh;overflow:auto;border:0;border-radius:18px;background:#fffdf8;color:#2d3445;padding:18px}dialog::backdrop{background:#1f2738aa}
+.error{color:#a33540;white-space:pre-wrap}.status{font-size:12px;padding:6px 0;color:#6d7180}
+.login{max-width:420px;margin:35px auto;padding:20px}.login img{width:95px;display:block;margin:auto}.login h2{text-align:center;margin:12px 0}.login button{width:100%;margin-top:10px}
+.empty{text-align:center;padding:26px 10px;color:#6d7180}.section{margin-top:16px}
+.sticky{position:sticky;bottom:0;background:#f3efe6;padding:10px 0;display:flex;gap:8px;justify-content:flex-end}
+</style></head><body><header><img src="icon.svg" alt=""><div><h1>Pião</h1><small>Gire, revise, reequilibre.</small></div></header><main>
+<section id="login" class="card login"><img src="icon.svg" alt=""><h2>Sua roda da vida</h2><form id="loginform"><label>E-mail</label><input id="email" type="email" required autocomplete="username"><label>Senha</label><input id="password" type="password" required autocomplete="current-password" minlength="6"><button class="primary">Entrar</button><button type="button" id="signup">Criar conta</button></form><button id="google">Entrar com Google</button><p id="loginmsg" class="error"></p></section>
+<section id="app" hidden><div class="row"><div class="yearnav"><button type="button" id="prevy" aria-label="Ano anterior">‹</button><strong id="year"></strong><button type="button" id="nexty" aria-label="Próximo ano">›</button></div><button id="logout" class="small">Sair</button></div><div id="status" class="status" role="status"></div><nav id="nav" aria-label="Seções do Pião"></nav><div id="content"></div></section>
+</main>
+<dialog id="dlg"><form id="editor"><div class="row"><h2 id="dt"></h2><button type="button" id="cancel" class="small">Fechar</button></div><div id="fields"></div><p id="err" class="error"></p><div class="row section"><button type="button" class="danger" id="delete">Excluir</button><button class="primary" id="save">Salvar</button></div></form></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="app.js"></script></body></html>
