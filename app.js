@@ -14,12 +14,16 @@ const curQ=()=>{let d=new Date();return d.getFullYear()+'-T'+(Math.floor(d.getMo
 const qYear=q=>+q.slice(0,4), qNum=q=>+q.slice(-1);
 const qLabel=q=>qNum(q)+'º trimestre '+qYear(q), qShort=q=>'T'+qNum(q)+'/'+String(qYear(q)).slice(2);
 const semOf=q=>qYear(q)+'-S'+(qNum(q)<=2?1:2);
-const covers=(p,q)=>p===String(qYear(q))||p===semOf(q)||p===q;
-const pScope=p=>p.length===4?'ano':p.includes('-S')?'semestre':'trimestre';
-const pLabel=p=>{let y=p.slice(0,4);if(p.length===4)return 'Ano '+y;let k=p.slice(-1);return p.includes('-S')?k+'º semestre '+y:k+'º trimestre '+y};
-const pRank={ano:3,semestre:2,trimestre:1};
-const pContains=(big,small)=>{if(big===small)return false;let y=big.slice(0,4);if(small.slice(0,4)!==y)return false;if(pScope(big)==='ano')return true;if(pScope(big)==='semestre'&&pScope(small)==='trimestre')return semOf(small)===big;return false};
-const periodsOf=y=>[String(y),y+'-S1',y+'-S2',y+'-T1',y+'-T2',y+'-T3',y+'-T4'];
+const MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const isMonth=p=>/^\d{4}-(0[1-9]|1[0-2])$/.test(p);
+const mQ=p=>p.slice(0,4)+'-T'+(Math.floor((+p.slice(5)-1)/3)+1);
+const curM=()=>{let d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+const covers=(p,q)=>p===String(qYear(q))||p===semOf(q)||p===q||(isMonth(p)&&mQ(p)===q);
+const pScope=p=>p.length===4?'ano':p.includes('-S')?'semestre':p.includes('-T')?'trimestre':'mes';
+const pLabel=p=>{let y=p.slice(0,4);if(p.length===4)return 'Ano '+y;if(isMonth(p))return MESES[+p.slice(5)-1]+' '+y;let k=p.slice(-1);return p.includes('-S')?k+'º semestre '+y:k+'º trimestre '+y};
+const pRank={ano:3,semestre:2,trimestre:1,mes:0};
+const pContains=(big,small)=>{if(big===small||small.slice(0,4)!==big.slice(0,4))return false;let b=pScope(big),sm=pScope(small);if(b==='ano')return sm!=='ano';if(b==='semestre')return sm==='trimestre'?semOf(small)===big:sm==='mes'?semOf(mQ(small))===big:false;if(b==='trimestre')return sm==='mes'&&mQ(small)===big;return false};
+const periodsOf=y=>{let out=[String(y)];[1,2].forEach(sm=>{out.push(y+'-S'+sm);[1,2].forEach(k=>{let q=(sm-1)*2+k;out.push(y+'-T'+q);[1,2,3].forEach(m=>out.push(y+'-'+String((q-1)*3+m).padStart(2,'0')))})});return out};
 const qMonths=q=>['jan–mar','abr–jun','jul–set','out–dez'][qNum(q)-1];
 
 // ---------- Estado ----------
@@ -50,7 +54,7 @@ const ID=/^[a-zA-Z0-9_-]{1,40}$/, num=(x,a,b)=>typeof x==='number'&&isFinite(x)&
 const valid=s=>s&&s.version===1&&Array.isArray(s.areas)&&Array.isArray(s.reviews)&&Array.isArray(s.goals)
  &&s.areas.every(a=>a&&ID.test(a.id)&&typeof a.name==='string'&&typeof a.group==='string'&&/^#[0-9a-fA-F]{6}$/.test(a.color||''))
  &&s.reviews.every(r=>r&&ID.test(r.id)&&/^\d{4}-T[1-4]$/.test(r.q)&&r.scores&&typeof r.scores==='object'&&Object.values(r.scores).every(v=>num(v,0,10))&&(!r.notes||typeof r.notes==='object')&&(!r.importance||Object.values(r.importance).every(v=>Number.isInteger(v)&&v>=1&&v<=5))&&(!r.answers||Object.values(r.answers).every(a=>Array.isArray(a)&&a.every(v=>v===null||Number.isInteger(v)&&v>=1&&v<=5))))
- &&s.goals.every(g=>g&&ID.test(g.id)&&typeof g.title==='string'&&/^\d{4}(-S[12]|-T[1-4])?$/.test(g.period)&&num(g.progress,0,100)&&STATUS[g.status]&&Array.isArray(g.log||[])&&(!g.link||validLink(g.link)));
+ &&s.goals.every(g=>g&&ID.test(g.id)&&typeof g.title==='string'&&(/^\d{4}(-S[12]|-T[1-4])?$/.test(g.period)||isMonth(g.period))&&num(g.progress,0,100)&&STATUS[g.status]&&Array.isArray(g.log||[])&&(!g.link||validLink(g.link)));
 
 const validLink=l=>l&&typeof l==='object'&&SOURCES[l.src]&&num(l.target,0.01,1e8)&&(l.type==null||typeof l.type==='string'&&l.type.length<=40)&&(l.topic==null||ID.test(l.topic))&&(l.box==null||typeof l.box==='string'&&/^[a-zA-Z0-9_-]{1,60}$/.test(l.box))&&(l.metric==null||['boxes','sobra'].includes(l.metric));
 
@@ -64,7 +68,7 @@ async function loadExt(){if(!user||extLoading)return;extLoading=true;
  await Promise.all(Object.entries(SOURCES).map(async([k,S])=>{try{let {data,error}=await sb.from(S.table).select(S.col).eq('user_id',user.id).maybeSingle();if(error)throw error;ext[k]=data?.[S.col]||{};extErr[k]=null}catch(e){extErr[k]=e.message||'erro'}}));
  extLoading=false;if(user&&!$('dlg').open&&!draft)render()}
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-const pRange=p=>{let y=+p.slice(0,4),m0=0,m1=12,k=+p.slice(-1);if(p.includes('-S')){m0=(k-1)*6;m1=m0+6}else if(p.includes('-T')){m0=(k-1)*3;m1=m0+3}return [ymd(new Date(y,m0,1)),ymd(new Date(y,m1,1))]};
+const pRange=p=>{let y=+p.slice(0,4),m0=0,m1=12,k=+p.slice(-1);if(isMonth(p)){m0=+p.slice(5)-1;m1=m0+1}else if(p.includes('-S')){m0=(k-1)*6;m1=m0+6}else if(p.includes('-T')){m0=(k-1)*3;m1=m0+3}return [ymd(new Date(y,m0,1)),ymd(new Date(y,m1,1))]};
 const addMonth=(m,n)=>{let [y,mm]=m.split('-').map(Number),d=new Date(y,mm-1+n,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
 const fmtVal=(l,v)=>l.src==='bolso'?v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0}):l.src==='fichario'?(Math.round(v*10)/10).toLocaleString('pt-BR')+' h':Math.round(v)+' dia'+(Math.round(v)===1?'':'s');
 function topicSet(d,id){let set=new Set([id]),grew=true,ts=d.topics||[];while(grew){grew=false;ts.forEach(t=>{if(t.parent&&set.has(t.parent)&&!set.has(t.id)){set.add(t.id);grew=true}})}return set}
@@ -183,10 +187,10 @@ function renderDraft(){let d=draft,p=prevReview(d.q);
   <p class="qq">Quanto isso importa pra você agora?</p><div class="opts">${IMP.map((l,i)=>`<button type="button" data-imp="${a.id}|${i+1}" class="${d.importance[a.id]===i+1?'on':''}">${l}</button>`).join('')}</div>
   ${questionsOf(a).map((q,qi)=>`<p class="qq">${esc(q)}</p><div class="opts">${AGREE.map((l,i)=>`<button type="button" data-ans="${a.id}|${qi}|${i+1}" class="${d.answers[a.id][qi]===i+1?'on':''}" title="${l}">${['😞','🙁','😐','🙂','😄'][i]}<small>${l}</small></button>`).join('')}</div>`).join('')}
   <div class="score"><div><strong>Nota</strong> <span class="muted">calculada pelas respostas; ajuste se quiser</span></div><span class="val" id="v-${a.id}">${d.scores[a.id]}</span><input type="range" min="0" max="10" step="1" value="${d.scores[a.id]}" data-score="${a.id}" aria-label="Nota de ${esc(a.name)}"><input placeholder="Por quê? (opcional)" data-note="${a.id}" value="${esc(d.notes[a.id]||'')}" style="grid-column:1/3"></div></div>`});
- h+=`</div><div class="card"><h3>2. Metas do período</h3><p class="muted">Metas do ano, do semestre e deste trimestre.</p>`;
- let gs=state.goals.filter(g=>d.goals[g.id]).sort((a,b)=>pRank[pScope(b.period)]-pRank[pScope(a.period)]);
+ h+=`</div><div class="card"><h3>2. Metas do período</h3><p class="muted">Metas do ano, do semestre, do trimestre e dos meses dele.</p>`;
+ let gs=state.goals.filter(g=>d.goals[g.id]).sort((a,b)=>pRank[pScope(b.period)]-pRank[pScope(a.period)]||(a.period<b.period?-1:1));
  if(!gs.length)h+=`<p class="section muted">Nenhuma meta cobre este trimestre ainda. Você pode criar em Metas depois.</p>`;
- let lastScope='';gs.forEach(g=>{let x=d.goals[g.id],sc=pScope(g.period),a=area(g.area);if(sc!==lastScope){h+=`<h3 class="section" style="font-size:14px;color:#6d7180">${pLabel(g.period)}</h3>`;lastScope=sc}
+ let lastScope='';gs.forEach(g=>{let x=d.goals[g.id],sc=g.period,a=area(g.area);if(sc!==lastScope){h+=`<h3 class="section" style="font-size:14px;color:#6d7180">${pLabel(g.period)}</h3>`;lastScope=sc}
   h+=`<div class="goalrev"><div class="row"><strong>${esc(g.title)}</strong><span class="val" id="gp-${g.id}" style="font-weight:700">${x.progress}%</span></div>${a?`<span class="tag" style="background:${a.color}44">${esc(a.name)}</span>`:''}${x.auto?`<div class="muted">↻ calculado pelo ${SOURCES[g.link.src].app} até o fim do trimestre</div>`:''}<input type="range" min="0" max="100" step="${x.auto?1:5}" value="${x.progress}" data-gprog="${g.id}"${x.auto?' disabled':''} aria-label="Progresso de ${esc(g.title)}"><div class="grid"><select data-gstat="${g.id}">${Object.entries(STATUS).map(([k,l])=>`<option value="${k}"${x.status===k?' selected':''}>${l}</option>`).join('')}</select><input placeholder="Comentário" data-gnote="${g.id}" value="${esc(x.note)}"></div></div>`});
  h+=`</div><div class="card"><h3>3. Reflexão</h3><label>O que deu certo / conquistas</label><textarea id="d-wins">${esc(d.wins)}</textarea><label>O que aprendi / o que não funcionou</label><textarea id="d-lessons">${esc(d.lessons)}</textarea><label>Foco do próximo trimestre</label><textarea id="d-focus">${esc(d.focus)}</textarea></div>`;
  return h+`<div class="sticky">${d.isNew?'':'<button type="button" class="danger" id="d-del">Excluir revisão</button>'}<button type="button" id="d-cancel">Cancelar</button><button type="button" class="primary" id="d-save">Salvar revisão</button></div>`}
@@ -219,9 +223,10 @@ function renderMetas(){
  let ny=new Date().getFullYear();if(year===ny&&new Date().getMonth()>=9)h+=`<div class="card hero"><div class="row"><div><h3>Planejar ${ny+1}</h3><small>Já dá para definir as metas do próximo ano.</small></div><button data-gotoyear="${ny+1}">Ir para ${ny+1} ›</button></div></div>`;
  let ys=state.goals.filter(g=>g.period.startsWith(String(year))),done=ys.filter(g=>g.status==='concluida').length,act=ys.filter(g=>g.status!=='abandonada');
  h+=`<div class="grid g4"><div class="tile"><small>Metas</small><strong>${ys.length}</strong></div><div class="tile"><small>Concluídas</small><strong>${done}</strong></div><div class="tile"><small>Progresso médio</small><strong>${act.length?Math.round(avg(act.map(prog)))+'%':'–'}</strong></div><div class="tile"><small>Trimestre atual</small><strong>${qYear(curQ())===year?'T'+qNum(curQ()):'–'}</strong></div></div>`;
- periodsOf(year).forEach(p=>{let gs=ys.filter(g=>g.period===p);let sc=pScope(p),isCur=qYear(curQ())===year&&covers(p,curQ());
-  if(!gs.length&&sc==='trimestre'&&!isCur){h+=`<div class="card" style="padding:12px 16px"><div class="row"><h3>${pLabel(p)} <span class="muted">${qMonths(p)}</span></h3><button class="small" data-newgoal="${p}">＋</button></div></div>`;return}
-  h+=`<div class="card"><div class="row"><h3>${pLabel(p)}${sc==='trimestre'?` <span class="muted">${qMonths(p)}</span>`:''}${isCur&&sc!=='ano'?' <span class="tag">atual</span>':''}</h3><button class="small" data-newgoal="${p}">＋</button></div>${gs.length?gs.map(goalLine).join(''):`<p class="muted section">${sc==='ano'?'Comece pelas metas grandes do ano. Depois quebre em metas de semestre e trimestre.':'Nenhuma meta.'}</p>`}</div>`});
+ periodsOf(year).forEach(p=>{let gs=ys.filter(g=>g.period===p);let sc=pScope(p),isCur=sc==='mes'?p===curM():qYear(curQ())===year&&covers(p,curQ()),ind=sc==='mes'?' style="margin-left:18px;padding:10px 14px"':'';
+  let sub=sc==='trimestre'?` <span class="muted">${qMonths(p)}</span>`:'',tag=isCur&&sc!=='ano'?' <span class="tag">atual</span>':'',hs=sc==='mes'?' style="font-size:14px"':'';
+  if(!gs.length&&(sc==='trimestre'||sc==='mes')&&!isCur){h+=`<div class="card"${ind||' style="padding:12px 16px"'}><div class="row"><h3${hs}>${pLabel(p)}${sub}</h3><button class="small" data-newgoal="${p}">＋</button></div></div>`;return}
+  h+=`<div class="card"${ind}><div class="row"><h3${hs}>${pLabel(p)}${sub}${tag}</h3><button class="small" data-newgoal="${p}">＋</button></div>${gs.length?gs.map(goalLine).join(''):`<p class="muted section">${sc==='ano'?'Comece pelas metas grandes do ano. Depois quebre em semestres, trimestres e meses.':'Nenhuma meta.'}</p>`}</div>`});
  return h}
 
 function goalDialog(g,preset){let isNew=!g;g=g||{id:uid(),title:'',area:'',period:preset||String(year),parent:'',progress:0,status:'andamento',note:'',log:[]};let L=g.link?{...g.link}:null;
