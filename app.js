@@ -280,20 +280,21 @@ function goalDialog(g,preset){let isNew=!g;g=g||{id:uid(),title:'',area:'',perio
 function heatColor(v){return `hsl(${8+v*12} 50% ${88-Math.abs(v-5)*1.2}%)`}
 function renderEvolucao(){let rs=sortedReviews(),areas=activeAreas();
  let h=`<div class="row section"><h2>Evolução</h2></div>`;
+ let gh='';
  let yg=state.goals.filter(g=>g.period.startsWith(String(year))&&!isMonth(g.period)).sort((a,b)=>pRank[pScope(b.period)]-pRank[pScope(a.period)]||(a.period<b.period?-1:1));
  if(yg.length){if(!yg.some(g=>g.id===selGoal))selGoal=yg[0].id;let g=yg.find(x=>x.id===selGoal),se=series(g),last=[...se].reverse().find(x=>x.v!=null);
-  h+=`<div class="card"><h3>Metas mês a mês · ${year}</h3><label>Meta</label><select id="evo-goal">${yg.map(x=>`<option value="${x.id}"${x.id===selGoal?' selected':''}>${esc(x.title)} (${pLabel(x.period)})</option>`).join('')}</select>
+  gh+=`<div class="card"><h3>Metas mês a mês · ${year}</h3><label>Meta</label><select id="evo-goal">${yg.map(x=>`<option value="${x.id}"${x.id===selGoal?' selected':''}>${esc(x.title)} (${pLabel(x.period)})</option>`).join('')}</select>
   <div class="section">${goalChart(g)}</div><p class="muted">Barras: progresso (%) no fim de cada mês${g.link?` (calculado pelo ${SOURCES[g.link.src].app})`:' (pelo que você registrou nas revisões e na meta)'}. Linha tracejada: ritmo para terminar no prazo. <span style="color:#4d7a5c">■</span> no ritmo · <span style="color:#b0855d">■</span> abaixo do ritmo</p>
   ${last?`<p class="section">${last.m===curM()?'Agora':'Em '+MESES[+last.m.slice(5)-1].toLowerCase()}: <strong>${last.v}%</strong> · o esperado ${last.m===curM()?'até hoje':'era'} ${last.exp}% ${last.v>=last.exp?'<span class="up">✓ no ritmo</span>':`<span class="down">${last.exp-last.v} pontos abaixo</span>`}</p>`:''}</div>`;
-  h+=`<div class="card"><h3>Todas as metas de ${year}</h3><p class="muted">Toque para ver o gráfico.</p>`+yg.map(x=>{let l=[...series(x)].reverse().find(y=>y.v!=null);return `<div class="entry" data-evogoal="${x.id}" style="cursor:pointer${x.id===selGoal?';background:#f1efe9;border-radius:10px;padding-left:8px':''}"><div><strong>${esc(x.title)}</strong><div class="muted">${pLabel(x.period)}${l?' · '+l.v+'%':''}</div></div>${spark(x)}</div>`}).join('')+`</div>`}
- if(!rs.length)return h+`<div class="card empty">Faça a primeira revisão para ver a evolução da roda.</div>`;
+  gh+=`<div class="card"><h3>Todas as metas de ${year}</h3><p class="muted">Toque para ver o gráfico.</p>`+yg.map(x=>{let l=[...series(x)].reverse().find(y=>y.v!=null);return `<div class="entry" data-evogoal="${x.id}" style="cursor:pointer${x.id===selGoal?';background:#f1efe9;border-radius:10px;padding-left:8px':''}"><div><strong>${esc(x.title)}</strong><div class="muted">${pLabel(x.period)}${l?' · '+l.v+'%':''}</div></div>${spark(x)}</div>`}).join('')+`</div>`}
+ if(!rs.length)return h+`<div class="card empty">Faça a primeira revisão para ver a evolução da roda.</div>`+gh;
  let pts=rs.map(r=>revAvg(r)),W=600,H=180,px=i=>rs.length===1?W/2:30+i*(W-60)/(rs.length-1),py=v=>H-25-(v/10)*(H-45);
  h+=`<div class="card"><h3>Média da roda</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block">`+[0,5,10].map(v=>`<line x1="20" x2="${W-10}" y1="${py(v)}" y2="${py(v)}" stroke="#2d344518"/><text x="2" y="${py(v)+4}" font-size="11" fill="#6d7180">${v}</text>`).join('')+`<polyline fill="none" stroke="#3d4f6b" stroke-width="2.5" points="${pts.map((v,i)=>px(i)+','+py(v)).join(' ')}"/>`+pts.map((v,i)=>`<circle cx="${px(i)}" cy="${py(v)}" r="4.5" fill="#3d4f6b"/><text x="${px(i)}" y="${py(v)-10}" text-anchor="middle" font-size="12" font-weight="700" fill="#2d3445">${n1(v)}</text><text x="${px(i)}" y="${H-6}" text-anchor="middle" font-size="11" fill="#6d7180">${qShort(rs[i].q)}</text>`).join('')+`</svg></div>`;
  let last=rs.slice(-8);
  h+=`<div class="card"><h3>Notas por área</h3><p class="muted">Últimas ${last.length} revisões.</p><div class="heat section"><table><tr><th>Área</th>${last.map(r=>`<th>${qShort(r.q)}</th>`).join('')}<th>Δ</th></tr>`+areas.map(a=>{let vals=last.map(r=>r.scores[a.id]),f=vals.find(v=>typeof v==='number'),l=[...vals].reverse().find(v=>typeof v==='number'),dd=f!=null&&l!=null?l-f:null;return `<tr><td><span class="dot" style="background:${a.color}"></span>${esc(a.name)}</td>${vals.map(v=>typeof v==='number'?`<td style="background:${heatColor(v)}">${v}</td>`:'<td>–</td>').join('')}<td>${dd==null||dd===0?'=':`<span class="${dd>0?'up':'down'}">${dd>0?'+':''}${dd}</span>`}</td></tr>`}).join('')+`</table></div></div>`;
  let years=[...new Set(state.goals.map(g=>+g.period.slice(0,4)))].sort();
  if(years.length)h+=`<div class="card"><h3>Metas por ano</h3>`+years.map(y=>{let gs=state.goals.filter(g=>+g.period.slice(0,4)===y),act=gs.filter(g=>g.status!=='abandonada'),dn=gs.filter(g=>g.status==='concluida').length;return `<div class="entry"><div><strong>${y}</strong><div class="muted">${gs.length} metas · ${dn} concluídas</div><div class="bar"><i style="width:${act.length?avg(act.map(prog)):0}%"></i></div></div><strong>${act.length?Math.round(avg(act.map(prog)))+'%':'–'}</strong></div>`}).join('')+`</div>`;
- return h}
+ return h+gh}
 
 function renderAjustes(){
  let h=`<div class="row section"><h2>Áreas da roda</h2><button class="primary" id="addarea">＋ Área</button></div><div class="card">`+state.areas.map(a=>`<div class="entry" data-area="${a.id}" style="cursor:pointer;${a.off?'opacity:.5':''}"><div><span class="dot" style="background:${a.color}"></span>${esc(a.name)}<div class="muted">${esc(a.group)}${a.off?' · fora da roda':''}</div></div><span class="muted">editar</span></div>`).join('')+`</div>`;
@@ -316,7 +317,7 @@ function areaDialog(a){let isNew=!a;a=a||{id:uid(),name:'',group:'Pessoal',color
 document.addEventListener('click',e=>{let t=e.target.closest('button,[data-goal],[data-area],[data-evogoal]');if(!t)return;let ds=t.dataset;
  if(ds.tab){if(draft&&ds.tab!=='revisao'&&!confirm('Sair sem salvar a revisão?'))return;if(ds.tab!=='revisao')draft=null;tab=ds.tab;render()}
  else if(ds.gotab){tab=ds.gotab;render()}
- else if(ds.evogoal){selGoal=ds.evogoal;render();scrollTo(0,0)}
+ else if(ds.evogoal){selGoal=ds.evogoal;render();$("evo-goal")?.closest(".card").scrollIntoView({behavior:"smooth",block:"start"})}
  else if(ds.gotoyear){year=+ds.gotoyear;render();scrollTo(0,0)}
  else if(ds.q){selQ=ds.q;render()}
  else if(ds.review)startDraft(ds.review);
