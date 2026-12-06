@@ -148,6 +148,7 @@ function bindDraft(){let c=$('content');
 
 function renderMetas(){
  let h=`<div class="row section"><h2>Metas de ${year}</h2><button class="primary" data-newgoal="${year}">＋ Meta</button></div>`;
+ let ny=new Date().getFullYear();if(year===ny&&new Date().getMonth()>=9)h+=`<div class="card hero"><div class="row"><div><h3>Planejar ${ny+1}</h3><small>Já dá para definir as metas do próximo ano.</small></div><button data-gotoyear="${ny+1}">Ir para ${ny+1} ›</button></div></div>`;
  let ys=state.goals.filter(g=>g.period.startsWith(String(year))),done=ys.filter(g=>g.status==='concluida').length,act=ys.filter(g=>g.status!=='abandonada');
  h+=`<div class="grid g4"><div class="tile"><small>Metas</small><strong>${ys.length}</strong></div><div class="tile"><small>Concluídas</small><strong>${done}</strong></div><div class="tile"><small>Progresso médio</small><strong>${act.length?Math.round(avg(act.map(g=>g.progress)))+'%':'–'}</strong></div><div class="tile"><small>Trimestre atual</small><strong>${qYear(curQ())===year?'T'+qNum(curQ()):'–'}</strong></div></div>`;
  periodsOf(year).forEach(p=>{let gs=ys.filter(g=>g.period===p);let sc=pScope(p),isCur=qYear(curQ())===year&&covers(p,curQ());
@@ -204,6 +205,7 @@ function areaDialog(a){let isNew=!a;a=a||{id:uid(),name:'',group:'Pessoal',color
 document.addEventListener('click',e=>{let t=e.target.closest('button,[data-goal],[data-area]');if(!t)return;let ds=t.dataset;
  if(ds.tab){if(draft&&ds.tab!=='revisao'&&!confirm('Sair sem salvar a revisão?'))return;if(ds.tab!=='revisao')draft=null;tab=ds.tab;render()}
  else if(ds.gotab){tab=ds.gotab;render()}
+ else if(ds.gotoyear){year=+ds.gotoyear;render();scrollTo(0,0)}
  else if(ds.q){selQ=ds.q;render()}
  else if(ds.review)startDraft(ds.review);
  else if(ds.newgoal)goalDialog(null,ds.newgoal);
